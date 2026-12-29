@@ -1,7 +1,5 @@
-# Builds inst/extdata/player-session.rds, the synthetic session that the
-# fg_player() example, its tests, and the README screenshot use. No model is
-# called: a stub runner writes every reply, desire score, probe answer, and
-# the final summary. Run from the package root:
+# Build inst/extdata/player-session.rds from scripted replies and scores.
+# Run from the package root:
 #
 #   Rscript data-raw/player-session.R
 #
@@ -12,11 +10,8 @@
 # moderator's line for item 4 addresses P2, and at item 2 the moderator calls
 # on the participants who have not yet spoken.
 #
-# FocusGroup 0.5.4 records neither call-ons nor addressed turns, and has no
-# handle or item column. When the engine lacks them, the block marked
-# "Interim" below adds them by hand, as the 0.5.5 record contract describes
-# them. With an engine that records them, that block does not run and the
-# session itself produces them.
+# If a simulated result lacks handle records, fill the missing speaker
+# selections and guide item fields from the scripted discussion.
 
 pkgload::load_all(".", quiet = TRUE)
 
@@ -156,7 +151,7 @@ args <- list(
 if (supports("call_on_silent")) args$call_on_silent <- "opening"
 result <- do.call(run_focus_group, args)
 
-# ---- Interim: the 0.5.5 record fields, added by hand -------------------------
+# ---- Fill missing session fields --------------------------------------------
 if (!"handle" %in% names(result$transcript)) {
   moderator_handle <- "Moderator"
   call_on_text <- "{participant}, I'd like to hear from you as well. What are your thoughts?"
@@ -180,10 +175,8 @@ if (!"handle" %in% names(result$transcript)) {
   routing$trigger_message_id[[pick]] <- tr$message_id[[item4]]
   tr$metadata[[item4 + 1L]]$addressed <- TRUE
 
-  # Item 3: FocusGroup 0.5.4 kept the closer of item 2 from opening item 3;
-  # from 0.5.5 a moderator line clears that exclusion, so the first pick of
-  # item 3 asks everyone. The stub's score for the participant left out is
-  # added; it does not change the pick.
+  # The moderator's line makes every participant eligible to open item 3.
+  # Fill the score of the participant who closed item 2.
   item3 <- which(tr$is_moderator & !vapply(tr$metadata, function(m) isTRUE(m$injected), logical(1)) &
                    tr$round == 3L)
   first3 <- min(which(!tr$is_moderator & tr$round == 3L & tr$speaker_id %in% names(replies)))
@@ -284,8 +277,7 @@ if (!"handle" %in% names(result$transcript)) {
   routing$pick <- seq_len(nrow(routing))
   rownames(routing) <- NULL
 
-  # The handle and item columns, the participants' handles, and the 0.5.5
-  # metadata. In FocusGroup 0.5.4 every round is one guide item.
+  # Each round corresponds to one guide item in this discussion.
   tr$handle <- ifelse(tr$speaker_id == "MOD", moderator_handle, tr$speaker_id)
   tr$item <- tr$round
   result$transcript <- tr

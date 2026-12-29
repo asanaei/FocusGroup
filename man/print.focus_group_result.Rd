@@ -15,9 +15,9 @@
 \code{x}, invisibly.
 }
 \description{
-Prints the topic, the participant and message counts, and the total token
-count. When some calls did not report their usage, the count is shown as a
-lower bound ("at least ..."), or as "unknown" when no call reported it, and
-a further line says how many calls are affected.
+Prints the topic, participant and message counts, and total token count.
+If any calls did not report usage, the count is shown as a lower bound
+("at least ..."), or as "unknown" if none reported usage. In either case,
+another line gives the number of calls with incomplete usage when known.
 }
 \keyword{internal}

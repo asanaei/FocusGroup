@@ -23,68 +23,72 @@ session, participants, items, messages, routing, probes, injections,
 calls.
 }
 \description{
-Returns the lines of a session file: one JSON object per line, each one
-row of a table of the result, so that \code{writeLines(format(result), "session.fg.jsonl")} saves the session and \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}
-reads it back.
+Returns a session file as JSON lines, with one object per line and one
+line per row of a result table. Use \code{writeLines(format(result), "session.fg.jsonl")} to save it and \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} to
+read it back.
 }
 \details{
-Each line has a \code{type}, and its other fields are the columns of the table
-it comes from:
+Each line has a \code{type}. Its other fields are columns of the table it
+comes from.
 \describe{
-\item{\code{session}}{One line, first: the fields of \code{metadata} (topic,
+\item{\code{session}}{One line, first, with the fields of \code{metadata} (topic,
 purpose, the turn-taking rule and its parameters, the settings, the
-status, the versions), with \code{summary} and \code{usage}, and \code{format} and
+status, the versions, the template set and text, the context limit,
+the token limits, the persona sources and the rendering report when
+available), plus \code{summary} and \code{usage}, and \code{format} and
 \code{version}, which name the file format. \code{metadata$handles} and
-\code{metadata$guide} are written in the lines below. A field of
-\code{metadata} the format does not define, such as a researcher's
-\code{metadata$condition}, is written with the prefix \code{x_}
-(\code{"x_condition"}), and the reader restores it under its name.}
-\item{\code{participant}}{One line per row of \code{participants}, the moderator's
-included.}
-\item{\code{item}}{One line per guide item, in order: \code{item} (its number) and
-the item's \code{phase}, \code{text}, and \code{verbatim}, where set; any other field
-of the item, such as a \code{label}, with the prefix \code{x_}.}
+\code{metadata$guide} appear in later lines. Fields of \code{metadata} that the
+format does not define, such as a researcher's \code{metadata$condition},
+are written with the prefix \code{x_} (\code{"x_condition"}). The reader
+restores their names.}
+\item{\code{participant}}{One line per row of \code{participants}, including
+the moderator's.}
+\item{\code{item}}{One line per guide item, in order, with \code{item} (its
+number) and the item's \code{phase}, \code{text}, and \code{verbatim}, where set.
+Other item fields, such as a \code{label}, have the prefix \code{x_}.}
 \item{\code{message}}{One line per row of \code{transcript}.}
 \item{\code{routing}, \code{probe}, \code{injection}, \code{call}}{One line per row of
-\code{routing}, \code{probes}, \code{injections}, and \code{calls}. A call line leaves out
-\code{messages}, the messages the call sent, which grow with the square of
-the session's length and are not needed to read or continue it.}
+\code{routing}, \code{probes}, \code{injections}, and \code{calls}. A call line omits its
+\code{messages} field. The transcript already records the discussion that
+later calls can send again as context.
+Version 2 defines the response details in \code{\link[=run_focus_group]{run_focus_group()}}
+and the additional session settings. Both versions keep \code{x_}
+extensions on session and item lines only. A missing
+adjustment table is unknown. An empty array records no changes.}
 }
 
-The writing is canonical, so that a file read back and written again is
-the same file. A missing value is \code{null}. A whole number stored as a
-double is written with a decimal point (\code{160.0}) and an integer without
-one, and every double is written with as many digits as it needs to be
-read back exactly. A named vector, such as the desire \code{scores} of a pick,
-is an object; \code{candidates} and \code{tied} are always arrays. An empty list
-is \code{{}}. Times are written in UTC to the microsecond
-(\code{"2026-10-24T14:30:00.25Z"}). Every character outside ASCII is written as
-a \verb{\\uXXXX} escape, so the file is plain ASCII.
+The writer uses a fixed order for the tables. Reading a short transcript
+can fill in missing fields, so writing it again can produce more lines.
+The writer omits extra table columns with a warning. A missing value is
+\code{null}. Doubles include a decimal point or exponent. The writer stores
+named vectors as objects. The \code{routing} table of \code{\link[=run_focus_group]{run_focus_group()}} uses
+\code{pick} for the speaker selection number. Under \code{"desire_based"}, \code{scores}
+gives model ratings of how much each scored participant wants to speak.
+The \code{candidates} and \code{tied} fields are always arrays. An empty list is \code{{}}.
+The writer rounds times to the microsecond and writes them in UTC
+(\code{"2026-10-24T14:30:00.25Z"}). It writes characters outside ASCII as
+\verb{\\uXXXX} escapes.
 
-The file holds no model configuration and no runner, and so no key or
-endpoint from a configuration: \code{metadata} holds none, and the recorded
-call settings are the allowlisted model parameters. The message of a
-failed call is written as recorded, except that key-like values in it
-(the values of query parameters such as \verb{key=}, bearer tokens, the
-values of \verb{x-api-key:} and \verb{api-key:} headers and of JSON fields such as
-\code{"api_key"}, \code{"apiKey"}, \code{"token"}, and \code{"secret"}, and strings of the
-forms of OpenAI, Groq, xAI, Hugging Face, and Google API keys) are
-replaced by \verb{<redacted>}. \code{\link[=saveRDS]{saveRDS()}} of the result, by contrast,
-saves \code{focus_group}, which holds the configuration (and so any literal
-key or private endpoint in it) and the runner; set \code{result$focus_group <- NULL} first to save the record alone. \code{\link[=analyze_focus_group]{analyze_focus_group()}} and the
-Studio rebuild the session object of such a result from its tables.
+The file omits configurations and runners. The writer masks common
+key formats in call errors and the session failure message. Treat the
+file as private because it can include raw replies, private probe answers
+and identifier values in \code{rendering_report$code}.
 
-For a result saved by FocusGroup 0.5.5 or earlier, the guide, the flow
-parameters, and the communication styles, which it lacks, are read from
-the fields of its \code{focus_group}, when it has one; without one,
-\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} rebuilds them from the record as its
-help page describes.
+\code{\link[=saveRDS]{saveRDS()}} keeps the configuration and runner inside \code{focus_group},
+including any literal key or private endpoint. Set
+\code{result$focus_group <- NULL} first to save the tables alone.
+\code{\link[=analyze_focus_group]{analyze_focus_group()}} and the studio can rebuild the session.
 
-\code{format()} of a \link{FocusGroup}, such as one read by
-\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}, gives the lines of its session file in
-the same way, from its log and records. A \code{focus_group_arms} object holds
-several sessions and has no one file: format an arm,
-\code{format(x$arms[["name"]])}, or the shared prefix, \code{format(x$prefix)}.
+Results saved by FocusGroup 0.5.5 or earlier lack the guide, flow
+parameters, and communication styles. These are read from \code{focus_group}
+when present. Otherwise, \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} rebuilds them
+from the record, as described in its help page.
+
+\code{format()} also returns the session file lines for a \link{FocusGroup}, such as
+one read by \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}, using its log and records.
+A \code{focus_group_arms} object holds several sessions and has no single file.
+Format an arm with \code{format(x$arms[["name"]])} or the shared prefix with
+\code{format(x$prefix)}.
 }
 \examples{
 cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",

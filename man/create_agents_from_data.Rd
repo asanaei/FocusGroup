@@ -24,20 +24,19 @@ create_agents_from_data(
 \item{config}{An explicit \code{LLMR::llm_config} for all agents.}
 
 \item{demographic_cols}{Character vector of columns to render as demographics.
-Defaults to the \code{data}'s \code{"demographic_fields"} attribute when present, else
-a small set of common demographic column names found in \code{data}.}
+Defaults to the \code{data}'s \code{"demographic_fields"} attribute when present,
+or a small set of common demographic column names found in \code{data}.}
 
 \item{rows, weights}{See \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}. Here \code{rows} refers to
-the rows of \code{data}, and a predicate receives the demographics frame with
-its columns relabeled as they appear in the personas and holding the
-text rendered for each field. Integer positions are kept in the order
-given.}
+the rows of \code{data}, and a predicate receives a demographics frame. Its
+columns are named as they appear in the personas and contain the text
+shown for each field. Integer positions are kept in the order given.}
 
 \item{na_strings}{Character vector of regular expressions, matched ignoring
 case, that mark a text or factor value, or a value label, as missing, as
 in \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}. The default is
-\code{\link[=fg_default_na_strings]{fg_default_na_strings()}}; \code{character()} leaves out only \code{NA} and empty
-values.}
+\code{\link[=fg_default_na_strings]{fg_default_na_strings()}}; \code{character()} disables pattern matching.
+The other missing-value rules still apply.}
 
 \item{scale_template}{The sentence that states an answer on a scale whose
 endpoints alone are labeled, for columns with value labels; see
@@ -52,66 +51,72 @@ by agent ID, with the \code{source_rows} and \code{source_ids} attributes descri
 in \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}; here the positions refer to the rows of
 \code{data}. Unless the frame is a pre-rendered persona panel, the list also
 carries a \code{rendering_report} attribute recording, for each participant
-and column, the value shown or that it was missing; see
+and rendered field, the value shown or the reason it was left out; see
 \code{\link[=persona_rendering_report]{persona_rendering_report()}}.
 }
 \description{
-Like \code{\link[=create_agents_from_survey]{create_agents_from_survey()}} but starting from a data frame already in
-memory (for example \link{anes_2024_personas}). Demographic columns are
-rendered as background; the remaining columns are rendered as survey responses,
-keyed by their question wording when the frame carries a \code{dictionary} attribute
-(see \code{\link[LLMR:llm_persona_split]{LLMR::llm_persona_split()}}), else by their column names. A frame
-taken from \link{anes_2024_personas} by base subsetting (\code{[}, \code{\link[=subset]{subset()}}),
-which drops the attributes, has its dictionary and demographic fields
-restored from the package's copy when every column is one of the
-dataset's, with a message. Columns whose
-names identify respondents (\code{id}, \code{caseid}, \code{respondent_id}, \code{respid},
-\code{persona_id}, \code{uid}, \code{record_id}, \code{row_id}, \code{ResponseId},
-\code{participant_id}, \code{subject_id}, \code{user_id}, \code{PROLIFIC_PID}, \code{workerId},
-\code{caseno}, or \code{QKEY}, in any case and with or without spaces or
-punctuation, as in \code{ID}, \code{CaseID}, or \code{resp_id}) are not rendered: they are kept in the \code{source_ids} attribute
-and listed in the rendering report as dropped. The same holds for those
-columns in a data frame given to \code{\link[=create_agents]{create_agents()}}.
+Creates agents like \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}, using a data frame in
+memory (for example, \link{anes_2024_personas}). Demographic columns are shown
+as background; the remaining columns are shown as survey responses. If the
+frame has a \code{dictionary} attribute (see \code{\link[LLMR:llm_persona_split]{LLMR::llm_persona_split()}}),
+the function uses its question text wherever the dictionary lists a column.
+It uses column names for other fields. For a subset of \link{anes_2024_personas}
+without its dictionary, the function can restore the dictionary and
+demographic fields from the package's copy.
 }
 \details{
-Values are rendered according to their column:
+Columns whose names identify respondents (\code{id}, \code{caseid}, \code{respondent_id},
+\code{respid}, \code{persona_id}, \code{uid}, \code{record_id}, \code{row_id}, \code{ResponseId},
+\code{participant_id}, \code{subject_id}, \code{user_id}, \code{PROLIFIC_PID}, \code{workerId},
+\code{caseno}, or \code{QKEY}, in any case and with or without spaces or
+punctuation, as in \code{ID}, \code{CaseID}, or \code{resp_id}) are not shown in personas.
+They are kept in the \code{source_ids} attribute and listed as dropped in the
+rendering report for respondent data. \code{\link[=create_agents]{create_agents()}} keeps supplied
+identifiers in the agent's data fields. A column named in \code{weights} stays
+out of the persona. The function also skips \code{ideology_score} when selecting
+survey items.
+
+Values are shown according to their column:
 \itemize{
-\item A column with value labels (class \code{haven_labelled}, as
-\code{\link[haven:read_dta]{haven::read_dta()}} and \code{\link[haven:read_spss]{haven::read_sav()}} return them) is rendered by
-the rules described under Rendering answers in
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}: a code is shown as its label; a number
-between the labeled endpoints of a scale is shown in the sentence of
-\code{scale_template}; a missing-data label and a negative code without a
-label are left out; and a field that holds numbers is shown
-as numbers. The same warnings are given, and the answers read as they
-do when the same data are read from a file by
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}. SPSS user-defined missing values, which
-\code{\link[haven:read_spss]{haven::read_sav()}} keeps with \code{user_na = TRUE}, are left out.
-\item Text and factor values are shown as given, except missing-data labels,
-decided by the rule that decides value labels (see Rendering answers in
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}). A value is one when it matches
-\code{na_strings} and starts with a negative code or one of 90 and above
-("-9. Refused", "[-9] Refused" as \code{\link[haven:as_factor]{haven::as_factor()}} writes it with
-\code{levels = "both"}, "97. Refused"), or when it says nothing but the
-matched wording ("Refused to answer", "I don't know", "Don't know
+\item A column with value labels (class \code{haven_labelled}, as returned by
+\code{\link[haven:read_dta]{haven::read_dta()}} and \code{\link[haven:read_sav]{haven::read_sav()}}) follows the rules under
+Rendering answers in \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}. A code is shown as
+its label; a number between labeled endpoints of a scale uses the
+sentence in \code{scale_template}; missing-data labels and negative codes
+without labels are left out; and fields that hold numbers are shown as
+numbers. The same warnings are given, and the answers read as they do
+when the same data are read from a file by \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}.
+SPSS user-defined missing values, which \code{\link[haven:read_sav]{haven::read_sav()}} keeps with
+\code{user_na = TRUE}, are left out.
+\item Text and factor values are shown as given, except missing-data labels.
+These follow the same rule as value labels (see Rendering answers in
+\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}). A value is a missing-data label if it
+matches \code{na_strings} and starts with a negative code or one of 90 and
+above ("-9. Refused", "[-9] Refused" as \code{\link[haven:as_factor]{haven::as_factor()}} writes
+it with \code{levels = "both"}, "97. Refused"), or if it says nothing beyond
+the matched wording ("Refused to answer", "I don't know", "Don't know
 (VOL)"). Answers that use such words ("I keep missing the bus", "My
-landlord refused to fix the heat", "2. Refused to take sides") are
-kept.
+landlord refused to fix the heat", "2. Refused to take sides") are kept.
 \item Numbers are shown in full ("100000"); \code{na_strings} does not apply to them.
 }
 
-Every value left out is recorded in the rendering report with its reason,
-and those left out as missing-data labels or codes are announced in a
-message naming the columns. An \code{NA} is left out without a message.
+The rendering report records every value left out and its reason. A message
+names the columns with missing-data labels or codes left out. An \code{NA} is
+left out without a message.
 
-A frame of class \code{silicon_panel}, or a frame with both \code{persona} and
+A frame of class \code{silicon_panel}, or one with both \code{persona} and
 \code{persona_id} columns, is treated as a pre-rendered persona panel. Its
 \code{persona} text becomes each participant's direct persona description;
-\code{persona} and \code{persona_id} are not rendered as survey answers. This bridge
-uses the frame's structure and does not require LLMRpanel.
+\code{persona} and \code{persona_id} are not shown as survey answers. LLMRpanel is
+not required.
 
-Sampling and the validation of \code{weights} follow
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}.
+The draw samples without replacement. At each draw a respondent's
+chance of selection is proportional to their weight among the remaining
+respondents. A respondent's chance of appearing in the sample can be lower
+than their share of the eligible weight multiplied by \code{n_participants}.
+Weights have no effect when the sample includes all eligible respondents.
+The function warns if you supply weights for that sample.
+\code{\link[=create_agents_from_survey]{create_agents_from_survey()}} describes how the function checks weights.
 }
 \examples{
 cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",

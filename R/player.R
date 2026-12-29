@@ -1,27 +1,23 @@
-# File: R/player.R
-# Purpose: fg_player(), a self-contained HTML replay of a finished session,
-# built from the session's records alone.
-
 #' Replay a finished session in the browser
 #'
-#' Writes one self-contained HTML file that steps through a finished focus
-#' group from its saved records: a title page, one page per participant, then
-#' every logged message in order, with the record of each speaker selection
-#' before the turn it chose and each private answer where it was asked, and
-#' an end page. No model is called and nothing is reconstructed: a record the
-#' page needs but the session lacks stops the function with an error naming
-#' it.
+#' Writes one self-contained HTML file that replays a finished focus group
+#' from its saved records. The file shows a title page, one page per
+#' participant, every logged message in order, and an end page. It shows each
+#' speaker selection record before the chosen turn and each private answer
+#' where it was asked. The function makes no model calls. If the session lacks
+#' a record the page needs, the function stops with an error naming it.
 #'
 #' @param x A `focus_group_result` from [run_focus_group()], a
 #'   `focus_group_arms` from [run_focus_group_arms()], a [FocusGroup] object
 #'   after `run_simulation()`, or the list that `FocusGroup$run_arms()`
 #'   returns.
 #' @param file Path of the HTML file to write. `NULL` (the default) writes a
-#'   temporary file. When `x` holds several arms and `arm` is `NULL`, one file
-#'   is written per arm, each holding the shared messages and that arm's
-#'   continuation; `file` then names a directory (a new temporary one when
-#'   `NULL`), and the files are named `<arm>.html`.
-#' @param arm `NULL`, or the name of the one arm to replay.
+#'   temporary file. When `x` holds several arms and `arm` is `NULL`, the
+#'   function writes one file per arm, each containing the shared messages
+#'   and that arm's continuation. In this case `file` names a directory;
+#'   `NULL` creates a new temporary directory. Files are named `<arm>.html`.
+#' @param arm `NULL`, or the name of the one arm to replay. With several
+#'   groups, each file name starts with the group number and a period.
 #' @param annotations Optional named list, by participant ID, of named
 #'   character vectors shown on that participant's page and sidebar card, for
 #'   example `list(P1 = c(stake = "high"))`.
@@ -30,39 +26,40 @@
 #' @param strip_speaker_prefix `FALSE` (the default) shows every message as
 #'   recorded. `TRUE` drops a speaker label that the model wrote at the start
 #'   of its own line, such as `"**MOD:**"` in a moderator line or `"P3:"` in
-#'   the reply of the participant whose handle is P3, never another speaker's
-#'   label; a speaker's own label is its handle, not its ID. The title page
-#'   says so and counts the lines changed.
+#'   the reply of the participant whose handle is P3. It drops only the
+#'   speaker's own label, which is its handle rather than its ID. The title
+#'   page reports this and counts the lines changed.
 #' @param open Open the file with [utils::browseURL()]. The default opens it
 #'   in an interactive session.
 #'
 #' @details
-#' The page reads these records: `transcript`, with each message's
-#' `metadata` (verbatim moderator lines, injected comments, call-ons, and
-#' addressed turns); `routing`, for the scores, exclusions, tie draws, and
-#' rule behind each participant turn; `probes`, placed after the message
-#' named by `after_message_id`; `participants`, for each persona as sent,
-#' without the standing rules; `summary`; and `metadata`. Results saved by
-#' FocusGroup 0.5.3 and earlier lack `routing` and `probes`, so the function
-#' stops for them. For results without the `handle` column of 0.5.5, each
-#' speaker's handle is its ID.
+#' The page reads `transcript` and each message's `metadata` (verbatim
+#' moderator lines, injected comments, call-ons, and addressed turns). It
+#' also reads `routing`, for the scores, exclusions, tie draws, and rule
+#' behind each participant turn; `probes`, placed after the message named by
+#' `after_message_id`; `participants`, for each persona as sent without the
+#' standing rules; `summary`; and `metadata`. Results saved by FocusGroup
+#' 0.5.3 and earlier lack `routing` and `probes`, so the function stops for
+#' them. For results without the `handle` column of 0.5.5, each speaker's
+#' handle is its ID.
 #'
-#' The steps, in order:
+#' The steps are:
 #' \itemize{
-#'   \item a title page: topic and purpose, the number of participants,
+#'   \item a title page with the topic and purpose, the number of participants,
 #'     whether the moderator's lines were read as written or written by the
 #'     model, the turn-taking rule, responses per question, model, date,
 #'     package versions, and arm;
-#'   \item one page per participant: ID and handle, the persona as sent, and
-#'     any `annotations`, with that participant's sidebar card highlighted;
-#'   \item one step per logged message: the roster line, moderator lines,
-#'     injected comments marked with their source, and participant turns;
-#'   \item before each participant turn, a panel with the selection record:
-#'     under desire-based selection, the score of every participant asked,
-#'     those not asked with the reason, the participant chosen, and whether a
-#'     tie was drawn at random; under probabilistic selection, each
-#'     participant's chance of being drawn; for a call-on or a participant
-#'     the moderator addressed, that fact. Round robin gets no panel;
+#'   \item one page per participant with ID and handle, the persona as sent,
+#'     and any `annotations`, with that participant's sidebar card highlighted;
+#'   \item one step per logged message, including the roster line, moderator
+#'     lines, injected comments marked with their source, and participant turns;
+#'   \item before each participant turn, a panel with the selection record.
+#'     Under desire-based selection, it shows the score of every participant
+#'     asked, those not asked with the reason, the participant chosen, and
+#'     whether a tie was drawn at random. Under probabilistic selection, it
+#'     shows each participant's chance of being drawn. It also shows a
+#'     call-on or a participant the moderator addressed. Round robin has no
+#'     panel;
 #'   \item each private question, as a panel with every answer, placed where
 #'     it was asked; no agent sees these answers;
 #'   \item an end page with the turns of every participant, zeros included,
@@ -76,13 +73,13 @@
 #' Page Down and Page Up. Adding `#step=12` to the address opens the page at
 #' step 12.
 #'
-#' Each participant has one color, used in the sidebar, the turns, and the
-#' score bars: the Okabe-Ito palette for up to 7 participants and Paul Tol's
-#' muted scheme for 8 or 9, both readable with the common forms of color
+#' Each participant has a color used in the sidebar, turns, and score bars.
+#' The page uses the Okabe-Ito palette for up to 7 participants and Paul Tol's
+#' muted scheme for 8 or 9. Both are readable with common forms of color
 #' blindness. Beyond 9 the colors come from `grDevices::hcl.colors(n, "Dark
 #' 3")`, with a message, and are harder to tell apart. The moderator is gray.
 #'
-#' The file needs no network connection: styles, script, and data are
+#' The file needs no network connection; its styles, script, and data are
 #' inline. Model text is inserted as text, never as markup; only `**bold**`
 #' and `*italics*` are rendered.
 #'
@@ -116,7 +113,21 @@ fg_player <- function(x, file = NULL, arm = NULL, annotations = NULL,
     stop("`file` must be `NULL` or one path.", call. = FALSE)
   }
 
-  sessions <- .fg_player_inputs(x)
+  if (inherits(x, "focus_group_arms") && length(x$groups)) {
+    sessions <- list()
+    for (group in x$groups) {
+      choices <- .fg_player_inputs(group)
+      if (!is.null(arm)) {
+        if (!arm %in% names(choices)) stop("No arm named '", arm, "'.", call. = FALSE)
+        choices <- choices[arm]
+      }
+      names(choices) <- paste(group$metadata$group_id, names(choices), sep = ".")
+      sessions <- c(sessions, choices)
+    }
+    arm <- NULL
+  } else {
+    sessions <- .fg_player_inputs(x)
+  }
   arms <- names(sessions)
   if (!is.null(arm)) {
     if (is.null(arms)) {
@@ -208,9 +219,8 @@ fg_player <- function(x, file = NULL, arm = NULL, annotations = NULL,
   }
   if (is.null(fg$records) || !length(fg$records$info) ||
       identical(fg$records$info$source, "transcript")) {
-    stop("The FocusGroup object has no `records` of a session it ran, which ",
-         "fg_player() needs; imported transcripts and objects saved by ",
-         "FocusGroup 0.5.3 and earlier have none.", call. = FALSE)
+    stop("fg_player() needs the session's speaker selections and probe records. ",
+         "Supply a saved result that includes them.", call. = FALSE)
   }
   flow <- fg$turn_taking_flow
   flow_name <- if (inherits(flow, "DesireBasedFlow")) "desire_based" else
@@ -250,11 +260,10 @@ fg_player <- function(x, file = NULL, arm = NULL, annotations = NULL,
   table
 }
 
-# The records the page is built from, checked and with the 0.5.4 fallbacks
-# of the record contract applied: handle = ID, item = round, and no
-# trigger message.
+# Check the replay records. If a handle or item is absent, use the speaker
+# ID or round. Leave an absent trigger message unknown.
 .fg_player_session <- function(x) {
-  old <- "results saved by FocusGroup 0.5.3 and earlier lack it"
+  old <- "replay requires records of speaker selections and probes"
   transcript <- .fg_player_require_columns(
     x, "transcript",
     c("message_id", "round", "speaker_id", "is_moderator", "text", "phase", "metadata"))
@@ -421,7 +430,7 @@ fg_player <- function(x, file = NULL, arm = NULL, annotations = NULL,
 .fg_player_voice_color <- "#1F1F1F"
 
 # One color per participant. Okabe-Ito (without black) for up to 7, ordered so
-# that yellow, the weakest on white, comes last; Paul Tol's muted scheme for
+# that yellow, the weakest on white, comes last; the Tol muted palette for
 # 8 or 9; HCL "Dark 3" beyond that.
 .fg_player_colors <- function(n) {
   okabe_ito <- c("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00",

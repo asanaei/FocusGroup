@@ -21,12 +21,13 @@ after \code{run_simulation()}, or the list that \code{FocusGroup$run_arms()}
 returns.}
 
 \item{file}{Path of the HTML file to write. \code{NULL} (the default) writes a
-temporary file. When \code{x} holds several arms and \code{arm} is \code{NULL}, one file
-is written per arm, each holding the shared messages and that arm's
-continuation; \code{file} then names a directory (a new temporary one when
-\code{NULL}), and the files are named \verb{<arm>.html}.}
+temporary file. When \code{x} holds several arms and \code{arm} is \code{NULL}, the
+function writes one file per arm, each containing the shared messages
+and that arm's continuation. In this case \code{file} names a directory;
+\code{NULL} creates a new temporary directory. Files are named \verb{<arm>.html}.}
 
-\item{arm}{\code{NULL}, or the name of the one arm to replay.}
+\item{arm}{\code{NULL}, or the name of the one arm to replay. With several
+groups, each file name starts with the group number and a period.}
 
 \item{annotations}{Optional named list, by participant ID, of named
 character vectors shown on that participant's page and sidebar card, for
@@ -38,9 +39,9 @@ shows every step at once, for printing and archives.}
 \item{strip_speaker_prefix}{\code{FALSE} (the default) shows every message as
 recorded. \code{TRUE} drops a speaker label that the model wrote at the start
 of its own line, such as \code{"**MOD:**"} in a moderator line or \code{"P3:"} in
-the reply of the participant whose handle is P3, never another speaker's
-label; a speaker's own label is its handle, not its ID. The title page
-says so and counts the lines changed.}
+the reply of the participant whose handle is P3. It drops only the
+speaker's own label, which is its handle rather than its ID. The title
+page reports this and counts the lines changed.}
 
 \item{open}{Open the file with \code{\link[utils:browseURL]{utils::browseURL()}}. The default opens it
 in an interactive session.}
@@ -50,41 +51,41 @@ The path of the file written, invisibly. For several arms, a
 character vector of paths named by arm.
 }
 \description{
-Writes one self-contained HTML file that steps through a finished focus
-group from its saved records: a title page, one page per participant, then
-every logged message in order, with the record of each speaker selection
-before the turn it chose and each private answer where it was asked, and
-an end page. No model is called and nothing is reconstructed: a record the
-page needs but the session lacks stops the function with an error naming
-it.
+Writes one self-contained HTML file that replays a finished focus group
+from its saved records. The file shows a title page, one page per
+participant, every logged message in order, and an end page. It shows each
+speaker selection record before the chosen turn and each private answer
+where it was asked. The function makes no model calls. If the session lacks
+a record the page needs, the function stops with an error naming it.
 }
 \details{
-The page reads these records: \code{transcript}, with each message's
-\code{metadata} (verbatim moderator lines, injected comments, call-ons, and
-addressed turns); \code{routing}, for the scores, exclusions, tie draws, and
-rule behind each participant turn; \code{probes}, placed after the message
-named by \code{after_message_id}; \code{participants}, for each persona as sent,
-without the standing rules; \code{summary}; and \code{metadata}. Results saved by
-FocusGroup 0.5.3 and earlier lack \code{routing} and \code{probes}, so the function
-stops for them. For results without the \code{handle} column of 0.5.5, each
-speaker's handle is its ID.
+The page reads \code{transcript} and each message's \code{metadata} (verbatim
+moderator lines, injected comments, call-ons, and addressed turns). It
+also reads \code{routing}, for the scores, exclusions, tie draws, and rule
+behind each participant turn; \code{probes}, placed after the message named by
+\code{after_message_id}; \code{participants}, for each persona as sent without the
+standing rules; \code{summary}; and \code{metadata}. Results saved by FocusGroup
+0.5.3 and earlier lack \code{routing} and \code{probes}, so the function stops for
+them. For results without the \code{handle} column of 0.5.5, each speaker's
+handle is its ID.
 
-The steps, in order:
+The steps are:
 \itemize{
-\item a title page: topic and purpose, the number of participants,
+\item a title page with the topic and purpose, the number of participants,
 whether the moderator's lines were read as written or written by the
 model, the turn-taking rule, responses per question, model, date,
 package versions, and arm;
-\item one page per participant: ID and handle, the persona as sent, and
-any \code{annotations}, with that participant's sidebar card highlighted;
-\item one step per logged message: the roster line, moderator lines,
-injected comments marked with their source, and participant turns;
-\item before each participant turn, a panel with the selection record:
-under desire-based selection, the score of every participant asked,
-those not asked with the reason, the participant chosen, and whether a
-tie was drawn at random; under probabilistic selection, each
-participant's chance of being drawn; for a call-on or a participant
-the moderator addressed, that fact. Round robin gets no panel;
+\item one page per participant with ID and handle, the persona as sent,
+and any \code{annotations}, with that participant's sidebar card highlighted;
+\item one step per logged message, including the roster line, moderator
+lines, injected comments marked with their source, and participant turns;
+\item before each participant turn, a panel with the selection record.
+Under desire-based selection, it shows the score of every participant
+asked, those not asked with the reason, the participant chosen, and
+whether a tie was drawn at random. Under probabilistic selection, it
+shows each participant's chance of being drawn. It also shows a
+call-on or a participant the moderator addressed. Round robin has no
+panel;
 \item each private question, as a panel with every answer, placed where
 it was asked; no agent sees these answers;
 \item an end page with the turns of every participant, zeros included,
@@ -98,12 +99,12 @@ selection panels; and F toggles full screen. A presentation clicker sends
 Page Down and Page Up. Adding \verb{#step=12} to the address opens the page at
 step 12.
 
-Each participant has one color, used in the sidebar, the turns, and the
-score bars: the Okabe-Ito palette for up to 7 participants and Paul Tol's
-muted scheme for 8 or 9, both readable with the common forms of color
+Each participant has a color used in the sidebar, turns, and score bars.
+The page uses the Okabe-Ito palette for up to 7 participants and Paul Tol's
+muted scheme for 8 or 9. Both are readable with common forms of color
 blindness. Beyond 9 the colors come from \code{grDevices::hcl.colors(n, "Dark 3")}, with a message, and are harder to tell apart. The moderator is gray.
 
-The file needs no network connection: styles, script, and data are
+The file needs no network connection; its styles, script, and data are
 inline. Model text is inserted as text, never as markup; only \verb{**bold**}
 and \verb{*italics*} are rendered.
 }

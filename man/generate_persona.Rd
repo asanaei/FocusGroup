@@ -7,7 +7,8 @@
 generate_persona(
   demographics,
   survey_responses = NULL,
-  style = getOption("focusgroup.persona_style", "labeled")
+  style = getOption("focusgroup.persona_style", "labeled"),
+  templates = get_default_prompt_templates()
 )
 }
 \arguments{
@@ -15,30 +16,28 @@ generate_persona(
 demographic fields, e.g. \code{list(age = 63, education = "High school", region = "South")}. Field names are shown to the model as written.}
 
 \item{survey_responses}{Optional named list of survey responses, keyed by the
-question text: \code{list("Party identification" = "Strong Democrat")}.}
+question text, e.g. \code{list("Party identification" = "Strong Democrat")}.}
 
 \item{style}{One of \code{"labeled"} (default) or \code{"paragraph"}. \code{"labeled"} lists
-the demographics and then a Question/Answer block; \code{"paragraph"} fuses them
-into a single natural paragraph. Defaults to
+the demographics followed by a Question/Answer block; \code{"paragraph"} combines
+them in a single paragraph. Defaults to
 \code{getOption("focusgroup.persona_style", "labeled")}.}
+
+\item{templates}{A list of prompt text from \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.}
 }
 \value{
 Character string with the persona description.
 }
 \description{
-Renders the persona text for a simulated participant from the demographics
-and survey responses the researcher supplied. It states those facts and
-nothing more: what a given age, education, place of residence, or survey
-answer implies about a person is left to the model, not decided here.
-Mapping a demographic label to a fixed disposition is the essentialism a
-research instrument should avoid, so the package does not do it.
+Generates persona text for a simulated participant from supplied
+demographics and survey responses. It states the supplied facts and leaves
+their interpretation to the model. The package does not assign a fixed
+disposition to a demographic label.
 }
 \details{
-Both the demographics and the survey responses are rendered in full (every
-supplied field), not a fixed subset; fields that are missing or empty are
-left out rather than rendered as "NA". Pass survey responses keyed by the
-question wording (for survey-file input, \code{question_wording}, the names of
-\code{survey_vars}, or the variable label is used as the key) so the model sees
-the item, not a code name.
+The function uses the first value of each field and skips fields whose
+first element is missing, blank, or lacks a single value. Name survey
+responses with their question wording. For survey files, see
+\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}.
 }
 \keyword{internal}

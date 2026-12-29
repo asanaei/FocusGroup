@@ -4,7 +4,14 @@
 \alias{fg_probe}
 \title{A Private Question Put to Each Participant}
 \usage{
-fg_probe(question, at, label = NULL, participants = NULL, scale = NULL)
+fg_probe(
+  question,
+  at,
+  label = NULL,
+  participants = NULL,
+  scale = NULL,
+  language = "en"
+)
 }
 \arguments{
 \item{question}{One non-empty string, the question.}
@@ -23,55 +30,57 @@ comes before it.}
 \item{scale}{Optional two whole numbers, \code{c(lo, hi)} with \code{lo < hi}, the
 ends of the scale on which the question asks for a number. \code{NULL}, the
 default, records the answers as text only.}
+
+\item{language}{Language of the answer. Use "en" for English. The
+negation check relies on English wording. For other languages a
+numeric reply can be read, but words trigger a request for a number
+alone. The record marks the English check as "not applied".}
 }
 \value{
 An object of class \code{fg_probe}.
 }
 \description{
-Describes a question asked of each participant at stated points, whose
-answers are saved but never enter the shared log: no agent sees a probe
-or its answers afterwards, so asking it does not change the discussion.
-Asked before and after an injection, the same question measures a
-position on both sides of it; asked at \code{"start"} and \code{"end"}, it gives
-ratings before and after a session.
+Describes a question asked of each selected participant at stated points.
+The session records the question and answer separately from the discussion.
+Later turns do not receive them as discussion history. Ask the same
+question before and after an injection to record each participant's
+position at both points. Use \code{"start"} and \code{"end"} to ask before and after
+the session.
 }
 \details{
-Each participant answers with its persona, the standing rules, and the
-discussion so far, as for a turn, and the probe as the closing
-instruction, worded by the \code{participant_probe_instruction} template of
+Each participant answers using its persona, the standing rules, and the
+discussion so far, as for a turn. The probe is the closing instruction,
+worded by the \code{participant_probe_instruction} template of
 \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}. The answer is the reply's final answer,
-without any reasoning. A reply that is empty or cut off is retried once
-with a larger budget; one still empty is recorded as \code{NA}, with a
+without any reasoning. An empty or cut-off reply gets one retry with a
+larger limit if a cap was set. A failed answer is recorded as \code{NA} with a
 warning. The answers are returned in the \code{probes} component of the result,
 with the raw reply beside each.
 
-With \code{scale = c(lo, hi)}, each answer is also read as a number, recorded
-in the \code{value} column. The reading is strict. Markup ("\strong{4}"), a
-restatement of the scale ("1-7:", "on a scale of 1 to 7", "from 1
-(strongly against) to 7 (strongly in favor)"), and a denominator equal to
-\code{hi} ("5/7", "6 out of 7") are set aside, as are digits joined to letters
+With \code{scale = c(lo, hi)}, the function also tries to read each answer as a
+number and records it in the \code{value} column. It ignores markup ("\strong{4}"),
+restatements of the scale ("1-7:", "on a scale of 1 to 7", "from 1
+(strongly against) to 7 (strongly in favor)"), and denominators equal to
+\code{hi} ("5/7", "6 out of 7"). It also ignores digits joined to letters
 ("P3", "V241", "2024s") and, on a scale whose ends lie between -999 and
 999, numbers of four or more digits, such as years. What remains must be
-one whole number from \code{lo} to \code{hi}. An answer with no number, with two
-different numbers ("3 or 4"), with a fraction of a point ("4.5"), with a
-number outside the scale ("-2"), or on another scale ("6/10" on a 1 to 7
-scale) is not read, and neither are numbers written in words ("seven");
-Arabic-Indic and Persian digits are read as digits. Nor is an answer that
-negates, compares, or reports someone else's number, whose number need
-not be the answer: one with "minus", "negative", "not", "never", "no",
-"except", "at least", "at most", "more than", "less than", "fewer than",
-"higher", "lower", "above", "below", "over", "under", or "between"
-(outside the scale's own restatement and the description of its ends),
-a number followed by "+" ("2+"), "others said", "they said", "everyone
-said", "someone said", or "P3 said", or a fraction written as one
-character, such as the half sign.
-Such an answer is followed by one re-ask in the same private exchange,
-worded by the \code{participant_probe_reask} template, asking for one number
-from \code{lo} to \code{hi} alone. An empty reply to the re-ask is not retried, and
-the earlier answer is kept. A value still unread is \code{NA}, and the
+one whole number from \code{lo} to \code{hi}. The function does not read answers
+with no number, two different numbers ("3 or 4"), a fraction of a point
+("4.5"), a number outside the scale ("-2"), or a number on another scale
+("6/10" on a 1 to 7 scale). Numbers written in words ("seven") are not
+read; Arabic-Indic and Persian digits are read as digits. When a reply
+contains words in a non-Latin script, the record marks the English negation
+check as "not applied". The parser also rejects English phrases such as
+"not 5", "at least 5" or "P3 said 5", where the number may refer to another
+value or another speaker.
+
+If the answer cannot be read, the function asks once more in the same
+private exchange. The \code{participant_probe_reask} template asks for one
+number from \code{lo} to \code{hi} alone. An empty reply to the re-ask is not retried,
+and the earlier answer is kept. A value still unread is \code{NA}, and the
 participants concerned are named in one warning for the probe at that
 point. The column \code{attempts} counts the calls made for each answer, and
-every call, the re-ask included, is in the result's \code{calls}.
+every call, including the re-ask, is in the result's \code{calls}.
 }
 \examples{
 fg_probe(paste("Where do you stand on extending library hours, from 1",

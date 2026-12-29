@@ -1,33 +1,29 @@
-# File: R/interventions.R
-# Purpose: Injected messages, private probes, and sessions branched from one
-# shared prefix.
-
 #' Points in a Session
 #'
-#' A point names a moment in a session at which a message can be injected or
-#' a probe asked. `fg_after_item(k)` is the moment just after the moderator's
-#' line for item `k` of the guide, before any participant answers it.
-#' `fg_before_turn(t)` is the moment just before the `t`-th participant turn
-#' of the session, counting from 1 across all questions, before the speaker
-#' of that turn is chosen. A probe may also be asked at `"start"`, before the
-#' moderator's first line, or at `"end"`, after the last message, the
-#' closing line included, and before the final summary. A probe or an
-#' injection may be placed at `"before_closing"`, after the last discussion
-#' item and the call-ons that follow it and before the closing line; in a
-#' guide without a closing item it comes just before `"end"`.
+#' A point names a moment in a session when a message can be injected or a
+#' probe asked. `fg_after_item(k)` is just after the moderator's line for item
+#' `k` of the guide, before any participant answers it. `fg_before_turn(t)`
+#' marks the point when the session is about to give participant turn `t`.
+#' The session counts these turns from 1 across all questions. A probe
+#' may also be asked at `"start"`, before the moderator's first line, or at
+#' `"end"`, after the last message, including the closing line, and before
+#' the final summary. A probe or an injection may be placed at
+#' `"before_closing"`, after the last discussion item and the call-ons that
+#' follow it and before the closing line. In a guide without a closing item,
+#' it comes just before `"end"`.
 #'
-#' Guide items are numbered in the order the session runs them: with
+#' Guide items are numbered in the order the session runs them. With
 #' `guide = c(Opening = 1, Icebreaker = 1, Engagement = 2, Exploration = 3,
 #' Closing = 1)`, item 4 is the second engagement question.
 #'
-#' Participant turns count every reply, those that answer the moderator's
-#' call-on lines among them (see `call_on_silent` in [run_focus_group()]).
-#' When `fg_before_turn(t)` falls on the reply to a call-on line, it comes
-#' after that line. A custom turn-taking flow can end the discussion of an
-#' item by choosing no participant (`NULL`) or the moderator; that choice is
-#' not a turn and has no routing record. The point has then already come, so
-#' when call-ons follow, `fg_before_turn(t)` falls before the call-on line
-#' whose reply is turn `t`.
+#' Participant turns include replies to the moderator's call-on lines
+#' (see `call_on_silent` in [run_focus_group()]). The session reaches
+#' `fg_before_turn(t)` before it asks the flow to choose a speaker, even if
+#' the flow chooses no participant (`NULL`) or the moderator. That choice
+#' ends the discussion of the item and has no routing record. The session
+#' visits each point once. If the session reaches the point while calling on
+#' a participant, it delivers the call-on line first and visits the point
+#' before the reply.
 #'
 #' @param k One positive whole number, the guide item.
 #' @param t One positive whole number, the participant turn.
@@ -110,25 +106,25 @@ print.fg_point <- function(x, ...) {
 
 #' A Message Injected into a Session
 #'
-#' Describes one message to be placed into a running session at a stated
-#' point, as an experimental manipulation: an objection, a correction, a
-#' piece of news. The message is logged like any other, with
+#' Describes a message placed into a running session at a stated point as an
+#' experimental manipulation. The message could be an objection, a
+#' correction, or a piece of news. It is logged like any other message, with
 #' `metadata$injected = TRUE` and an `injection` record giving its label, arm,
 #' point, sender, visibility, and the `message_id` it follows.
 #'
-#' A message `from = "moderator"` is logged under the moderator's id, so the
-#' moderator reads it as its own line; so is a message from the moderator's
-#' id or handle. A message from a participant's id or handle (the handle in
-#' any case) is that participant's turn: at `fg_before_turn(t)` the
-#' participant says `text` as turn `t`, with no model call. It is logged
-#' under the participant's id with `metadata$as_turn = TRUE`, recorded in the
-#' routing record with the rule `"injected"`, and counted as a participant
-#' turn, and it takes the place of the turn the session was about to give:
-#' the flow's pick, an addressed turn, or the reply to a call-on line, after
-#' which the moderator calls on the next silent participant. A line from
-#' someone other than the participant called on takes no one's place: the
-#' participant called on still answers next. The record's `replaced` names
-#' which turn was taken, or `"none"`. Such a message is allowed only at
+#' A message with `from = "moderator"` or from the moderator's id or handle is
+#' logged under the moderator's id, so the moderator reads it as its own line.
+#' At `fg_before_turn(t)`, a message from a participant's id or handle (the
+#' handle in any case) becomes that participant's turn. The participant says
+#' `text` as turn `t` without a model call. The message is logged under the
+#' participant's id with `metadata$as_turn = TRUE`, recorded in the routing
+#' record with the rule `"injected"`, and counted as a participant turn. It
+#' takes the place of the turn the session was about to give, whether selected
+#' by the flow, addressed to a participant, or a reply to a call-on line.
+#' After that reply, the moderator calls on the next silent participant. A
+#' line from someone other than the participant called on takes no one's
+#' place; the participant called on still answers next. The record's `replaced`
+#' names which turn was taken, or `"none"`. Such a message is allowed only at
 #' [fg_before_turn()], with `visibility = "shared"`, and once per point. A
 #' `from` that is one participant's id and another's handle, as under
 #' permuted handles, could mean either and stops the run before any call. Any
@@ -140,10 +136,10 @@ print.fg_point <- function(x, ...) {
 #' participant the next turn, except at a turn that answers the moderator's
 #' call-on line, which stays with the participant called on.
 #'
-#' With `visibility = "shared"` the message enters the shared log and every
-#' agent sees it from then on. With `visibility = "participants"` it is kept
-#' out of the moderator's prompts and out of interim summaries, which the
-#' moderator also reads; the participants see it as part of the discussion.
+#' With `visibility = "shared"` all agents can see the message while
+#' it remains in their history. With `"participants"` the moderator's
+#' view and interim summaries omit it. The transcript and the final
+#' summary request still include it.
 #'
 #' @param text One non-empty string, the message.
 #' @param at Where the message goes: [fg_after_item()], [fg_before_turn()],
@@ -185,49 +181,46 @@ print.fg_injection <- function(x, ...) {
 
 #' A Private Question Put to Each Participant
 #'
-#' Describes a question asked of each participant at stated points, whose
-#' answers are saved but never enter the shared log: no agent sees a probe
-#' or its answers afterwards, so asking it does not change the discussion.
-#' Asked before and after an injection, the same question measures a
-#' position on both sides of it; asked at `"start"` and `"end"`, it gives
-#' ratings before and after a session.
+#' Describes a question asked of each selected participant at stated points.
+#' The session records the question and answer separately from the discussion.
+#' Later turns do not receive them as discussion history. Ask the same
+#' question before and after an injection to record each participant's
+#' position at both points. Use `"start"` and `"end"` to ask before and after
+#' the session.
 #'
-#' Each participant answers with its persona, the standing rules, and the
-#' discussion so far, as for a turn, and the probe as the closing
-#' instruction, worded by the `participant_probe_instruction` template of
+#' Each participant answers using its persona, the standing rules, and the
+#' discussion so far, as for a turn. The probe is the closing instruction,
+#' worded by the `participant_probe_instruction` template of
 #' [get_default_prompt_templates()]. The answer is the reply's final answer,
-#' without any reasoning. A reply that is empty or cut off is retried once
-#' with a larger budget; one still empty is recorded as `NA`, with a
+#' without any reasoning. An empty or cut-off reply gets one retry with a
+#' larger limit if a cap was set. A failed answer is recorded as `NA` with a
 #' warning. The answers are returned in the `probes` component of the result,
 #' with the raw reply beside each.
 #'
-#' With `scale = c(lo, hi)`, each answer is also read as a number, recorded
-#' in the `value` column. The reading is strict. Markup ("**4**"), a
-#' restatement of the scale ("1-7:", "on a scale of 1 to 7", "from 1
-#' (strongly against) to 7 (strongly in favor)"), and a denominator equal to
-#' `hi` ("5/7", "6 out of 7") are set aside, as are digits joined to letters
+#' With `scale = c(lo, hi)`, the function also tries to read each answer as a
+#' number and records it in the `value` column. It ignores markup ("**4**"),
+#' restatements of the scale ("1-7:", "on a scale of 1 to 7", "from 1
+#' (strongly against) to 7 (strongly in favor)"), and denominators equal to
+#' `hi` ("5/7", "6 out of 7"). It also ignores digits joined to letters
 #' ("P3", "V241", "2024s") and, on a scale whose ends lie between -999 and
 #' 999, numbers of four or more digits, such as years. What remains must be
-#' one whole number from `lo` to `hi`. An answer with no number, with two
-#' different numbers ("3 or 4"), with a fraction of a point ("4.5"), with a
-#' number outside the scale ("-2"), or on another scale ("6/10" on a 1 to 7
-#' scale) is not read, and neither are numbers written in words ("seven");
-#' Arabic-Indic and Persian digits are read as digits. Nor is an answer that
-#' negates, compares, or reports someone else's number, whose number need
-#' not be the answer: one with "minus", "negative", "not", "never", "no",
-#' "except", "at least", "at most", "more than", "less than", "fewer than",
-#' "higher", "lower", "above", "below", "over", "under", or "between"
-#' (outside the scale's own restatement and the description of its ends),
-#' a number followed by "+" ("2+"), "others said", "they said", "everyone
-#' said", "someone said", or "P3 said", or a fraction written as one
-#' character, such as the half sign.
-#' Such an answer is followed by one re-ask in the same private exchange,
-#' worded by the `participant_probe_reask` template, asking for one number
-#' from `lo` to `hi` alone. An empty reply to the re-ask is not retried, and
-#' the earlier answer is kept. A value still unread is `NA`, and the
+#' one whole number from `lo` to `hi`. The function does not read answers
+#' with no number, two different numbers ("3 or 4"), a fraction of a point
+#' ("4.5"), a number outside the scale ("-2"), or a number on another scale
+#' ("6/10" on a 1 to 7 scale). Numbers written in words ("seven") are not
+#' read; Arabic-Indic and Persian digits are read as digits. When a reply
+#' contains words in a non-Latin script, the record marks the English negation
+#' check as "not applied". The parser also rejects English phrases such as
+#' "not 5", "at least 5" or "P3 said 5", where the number may refer to another
+#' value or another speaker.
+#'
+#' If the answer cannot be read, the function asks once more in the same
+#' private exchange. The `participant_probe_reask` template asks for one
+#' number from `lo` to `hi` alone. An empty reply to the re-ask is not retried,
+#' and the earlier answer is kept. A value still unread is `NA`, and the
 #' participants concerned are named in one warning for the probe at that
 #' point. The column `attempts` counts the calls made for each answer, and
-#' every call, the re-ask included, is in the result's `calls`.
+#' every call, including the re-ask, is in the result's `calls`.
 #'
 #' @param question One non-empty string, the question.
 #' @param at One point, or a list of points, at which to ask it:
@@ -238,6 +231,10 @@ print.fg_injection <- function(x, ...) {
 #'   `"probe_1"`, `"probe_2"`, ... in the order the probes are given.
 #' @param participants Optional character vector of participant ids to ask;
 #'   `NULL` asks every participant.
+#' @param language Language of the answer. Use "en" for English. The
+#'   negation check relies on English wording. For other languages a
+#'   numeric reply can be read, but words trigger a request for a number
+#'   alone. The record marks the English check as "not applied".
 #' @param scale Optional two whole numbers, `c(lo, hi)` with `lo < hi`, the
 #'   ends of the scale on which the question asks for a number. `NULL`, the
 #'   default, records the answers as text only.
@@ -250,7 +247,9 @@ print.fg_injection <- function(x, ...) {
 #'          at = list("start", fg_after_item(4), "end"), label = "position",
 #'          scale = c(1, 7))
 #' @export
-fg_probe <- function(question, at, label = NULL, participants = NULL, scale = NULL) {
+fg_probe <- function(question, at, label = NULL, participants = NULL, scale = NULL,
+                     language = "en") {
+  .fg_check_string(language, "language")
   .fg_check_string(question, "question")
   points <- if (inherits(at, "fg_point")) list(at) else
     if (is.character(at)) as.list(at) else at
@@ -271,7 +270,7 @@ fg_probe <- function(question, at, label = NULL, participants = NULL, scale = NU
   }
   scale <- .fg_check_scale(scale)
   structure(list(question = question, at = points, label = label,
-                 participants = participants, scale = scale),
+                 participants = participants, scale = scale, language = language),
             class = "fg_probe")
 }
 
@@ -335,8 +334,11 @@ print.fg_probe <- function(x, ...) {
   "p[0-9]+)\\s+(?:said|say|says|gave|give|gives|chose|picked|answered|rated)\\b|",
   "[0-9]\\s*\\+|[\u00bc\u00bd\u00be\u2150-\u215e]")
 
-.fg_parse_number <- function(text, lo, hi) {
+.fg_parse_number <- function(text, lo, hi, language = "en") {
   if (length(text) != 1L || is.na(text)) return(NA_real_)
+  if (.fg_non_latin(text) || (tolower(language) != "en" && grepl("\\p{L}", text, perl = TRUE))) {
+    return(structure(NA_real_, check = "English negation check not applied"))
+  }
   # Dashes and the minus sign as "-", and Arabic-Indic and Persian digits as
   # digits; fixed matching works in every locale.
   x <- enc2utf8(as.character(text))
@@ -455,89 +457,100 @@ print.fg_probe <- function(x, ...) {
   out
 }
 
-#' Run Arms of a Focus Group from One Shared Prefix
+#' Run Focus Group Arms from a Shared Prefix
 #'
-#' Runs a session up to an injection point once, then continues the full
-#' remainder of the session (every later question and turn, and the final
-#' summary) once per arm, so that every arm shares each message before the
-#' injection. Comparing the arms then compares sessions that differ only in
-#' what was injected and in what followed from it.
+#' Runs a session to an injection point once, then continues the rest of the
+#' session once per arm. The continuation includes every later question and
+#' turn, plus the final summary if enabled. Each arm shares the messages
+#' before the injection. The injected messages and subsequent replies can
+#' differ across arms.
 #'
-#' Each arm is `NULL`, which continues the prefix with nothing injected, one
-#' [fg_injection()], or a list of injections. The first injection of every
-#' arm that has one must name the same point; that point is where the
-#' session branches. An arm's later injections may name later points. A
-#' neutral injection at the branch point, rather than `NULL`, gives a control
-#' arm that also receives a message there.
+#' Each arm is `NULL`, which continues with nothing injected, one
+#' [fg_injection()], or a list of injections. All arms with injections must
+#' name the same point in their first injection. That point is where the
+#' session branches. Later injections in an arm may name later points. A
+#' neutral injection at the branch point gives a control arm a message there;
+#' `NULL` does not.
 #'
-#' The prefix is run once, with its probes, and a copy of the whole session
-#' (agents, turn-taking state, records, and token counters) is taken at the
-#' branch point; each arm continues its own copy. Each arm also starts from
-#' the random-number state at the branch point, so the random draws that
-#' follow, such as tie-breaks and probabilistic speaker choices, use the same
-#' stream in every arm; a provider's retries, which wait a random time, do
-#' not draw from it. With `seed`, the whole run is reproducible; without it,
-#' the arms still share the stream from the branch point on.
+#' The prefix runs once, including its probes. At the branch point, each arm
+#' receives a copy of the session, including its agents, turn-taking state,
+#' records, and token counters. Each arm also starts from the random-number
+#' state at the branch point. Random draws for tie-breaks and probabilistic
+#' speaker choices therefore use the same stream in every arm. The random
+#' waits for a provider's retries do not draw from that stream. The seed
+#' controls sampling and speaker draws. Model replies can vary across runs.
 #'
-#' A branch point must lie within the guide: `fg_after_item(k)` needs `k` no
+#' A branch point must lie within the guide. `fg_after_item(k)` needs `k` no
 #' larger than the number of guide items, and `fg_before_turn(t)` needs `t`
-#' no larger than the number of participant turns the guide allows. A point
-#' the session still does not reach, as when a custom flow chooses no
-#' speaker, stops the run with an error of class
-#' `focusgroup_injection_unreached`.
+#' no larger than the number of participant turns the guide allows.
+#' If the session ends before that point, `focusgroup_incomplete_arms`
+#' has phase `"branch_point"` and parent `focusgroup_injection_unreached`.
 #'
-#' The estimate checked against `max_calls` is that of one session times the
-#' number of arms, an upper bound, since the prefix is paid once.
+#' The estimate counts shared calls once per group and reserves calls
+#' for each continuation. It includes potential call-ons and probe
+#' re-asks. The estimate for the whole run is checked before any live call.
+#' A supplied runner keeps the estimate and bypasses the limit.
+#' The estimate excludes retries of capped, incomplete replies.
 #'
 #' @section Continuing a recorded session:
 #' When `topic` is a recorded session, a `FocusGroup` or a
 #' `focus_group_result` (for example one read from a session file by
-#' [focus_group_from_transcript()]), no prefix is run: each arm continues the
-#' record from a participant turn. The branch point must be
+#' [focus_group_from_transcript()]), each arm continues the record from a
+#' participant turn without running a prefix. The branch point must be
 #' `fg_before_turn(t)`, where turn `t` is the `t`-th message by a
-#' participant. The messages before it are the shared prefix, taken from the
-#' record as they are, and the record's turn `t` and everything after it are
-#' replaced by each arm's continuation. An arm `fg_injection(text, at =
+#' participant. The messages before it form the shared prefix, taken from
+#' the record as they are. Each arm's continuation replaces the record's turn
+#' `t` and everything after it. An arm `fg_injection(text, at =
 #' fg_before_turn(t), from = "P2")` has P2 say `text` as turn `t` (see
-#' [fg_injection()]); a `NULL` arm regenerates turn `t` and the rest; an
+#' [fg_injection()]). A `NULL` arm regenerates turn `t` and the rest. An
 #' outside voice or a moderator line can also be injected there.
 #'
-#' The session is rebuilt as it stood just before turn `t`: the guide item
-#' and its stage, the turns already given on it, the call-on queue, a
-#' participant the moderator's last line addressed, the question in force,
-#' the interim summary in force, and the turn-taking rule's state, with the
-#' record's personas, handles, guide, settings, templates, standing rules,
-#' and message construction. `config` and `.runner` are given to every agent;
-#' `reasoning_effort` and `max_tokens_config`, when given, replace the
-#' record's. The arguments that the record fixes (`n_participants`, `guide`,
-#' `demographics`, `survey_responses`, `flow`, `message_mode`,
-#' `max_participant_responses`, `on_desire_failure`, `moderator_verbatim`,
-#' `call_on_silent`, `call_on_text`, and `handles`) must be left out. A probe
-#' at the branch point itself is asked once, on the rebuilt session, before
-#' the arms, so that every arm shares its answers, as a probe there is asked
-#' in the prefix of a new session. A probe or an injection at a point the
-#' record has already passed is an error, and so is a transcript without
-#' moderator lines, which has no guide item to continue, as
-#' are a custom turn-taking flow, whose state cannot be rebuilt, a record
-#' without a topic, and a participant who has only the placeholder persona of
-#' an imported transcript; give personas with `focus_group_from_transcript(x,
-#' personas = ...)`. Everything is checked before any call. Under round robin
-#' with a model that replies the same way to the same messages, a `NULL` arm
-#' repeats the record. Each arm's `calls` and `usage` hold the record's calls
-#' before the cut and the arm's own after it. With `seed`, the caller's
-#' random-number state is restored afterwards.
+#' The session is rebuilt as it stood just before turn `t`, using the record's
+#' personas, handles, guide, settings, templates, standing rules, and message
+#' construction. The rebuilt state includes the guide item and its stage, the
+#' turns already given on it, the call-on queue, a participant addressed by the
+#' moderator's last line, the current question and interim summary, and the
+#' turn-taking rule's state. Each agent receives `config` and `.runner`.
+#' When supplied, `reasoning_effort` and `max_tokens_config` replace those in
+#' the record. A file without a template set name cannot distinguish a
+#' built-in token limit from a user limit of the same size. A continuation
+#' warns and omits those limits unless you supply them. Leave out
+#' `n_participants`, `guide`, `demographics`, `survey_responses`, `flow`,
+#' `message_mode`, `max_participant_responses`, `on_desire_failure`,
+#' `moderator_verbatim`, `call_on_silent`, `call_on_text`, `handles`, and
+#' `agents`; the record fixes these arguments. A probe at the branch point
+#' is asked once on the rebuilt session before the arms, so they share its
+#' answers, as in the prefix of a new session. A probe or injection at a
+#' point the record has already passed is an error. So is a transcript
+#' without moderator lines, which has no guide item to continue; a custom
+#' turn-taking flow, whose state cannot be rebuilt; a record without a topic;
+#' or a participant with only the placeholder persona of an imported
+#' transcript. Give personas with `focus_group_from_transcript(x,
+#' personas = ...)`. Everything is checked before any call. A control can
+#' differ from the recording even under round robin. Each arm's `calls` and
+#' `usage` hold the record's calls before the cut and the arm's own after it.
+#' With `seed`, the caller's random-number state is restored afterwards.
 #'
-#' A continuation of a human transcript is a model's continuation of a human
-#' discussion: the later moderator lines are the recorded ones, delivered as
-#' written, and the participants' turns are generated from the personas
-#' given. Arms are comparable with one another, not with the people who took
-#' part.
+#' A model continues a human transcript using the recorded moderator lines as
+#' written and generating participant turns from the given personas. The arms
+#' are comparable with one another, though not with the people who took part.
 #'
 #' @inheritParams run_focus_group
 #' @param topic Character. Focus group topic. Or a recorded session to
 #'   continue, a `FocusGroup` or a `focus_group_result`; see "Continuing a
 #'   recorded session".
+#' @param config An LLMR configuration. A recorded session uses the same one
+#'   for every arm. When starting from a topic you can omit `config`
+#'   if `agents` supplies a moderator configuration.
 #' @param arms A named list of at least two arms, as described in Details.
+#' @param n_groups Number of groups to run. Each group starts a separate
+#'   session and shares its prefix across arms. A prepared roster is copied
+#'   for each group. The default roster is drawn for each group. A recorded
+#'   prefix stays fixed across groups.
+#' @param prompt_templates A template set or named replacements as in
+#'   [run_focus_group()]. Omit to keep a recorded session's wording.
+#' @param context_limit Estimated tokens of history to keep. The estimate
+#'   runs low for non-Latin scripts. Omit to keep a recorded limit.
 #' @param probes Optional [fg_probe()] or list of probes. A probe at or
 #'   before the branch point is asked once, in the prefix; a later one is
 #'   asked in every arm.
@@ -545,37 +558,42 @@ print.fg_probe <- function(x, ...) {
 #' \describe{
 #'   \item{arms}{A named list of `focus_group_result` objects, one per arm,
 #'     each a complete session as returned by [run_focus_group()]. Its
-#'     transcript, calls, and records begin with the shared prefix; its
-#'     `usage` counts the whole session, prefix included; and its
-#'     `metadata$branch` records the arm, the branch point, the number of
-#'     prefix messages and calls, and `prefix_hash`, a hash of the prefix
-#'     transcript that is the same in every arm.}
+#'     transcript, calls, and records begin with the shared prefix, and its
+#'     `usage` counts the whole session, including the prefix. Its
+#'     `metadata$branch` records the arm, branch point, and counts of shared
+#'     messages and calls.}
 #'   \item{prefix}{The shared prefix as a `focus_group_result` with
 #'     `metadata$complete` set to `FALSE` and no summary.}
 #'   \item{branch_point}{The branch point, as written, such as
 #'     `"fg_after_item(4)"`.}
 #'   \item{injections}{A data frame of every arm's injections, as in
 #'     [run_focus_group()].}
-#'   \item{probes}{A data frame of every probe answer: those asked in the
-#'     prefix once, with `arm` set to `NA`, and those asked in each arm.}
-#'   \item{usage}{The token usage of all the calls made: the prefix once and
-#'     each arm's remainder. Adding up the arms' own `usage` would count the
-#'     prefix once per arm.}
+#'   \item{probes}{A data frame of every probe answer, including those asked
+#'     once in the prefix, with `arm` set to `NA`, and those asked in each arm.}
+#'   \item{usage}{Token usage for all calls, counting the prefix once and each
+#'     arm's remainder. Adding up the arms' own `usage` would count the prefix
+#'     once per arm.}
 #'   \item{metadata}{A list with `topic`, `branch_point`, `arms` (the arm
-#'     names), `estimated_calls`, `seed`, `prefix_messages`, `prefix_hash`,
-#'     `complete`, and `failure`.}
+#'     names), `estimated_calls`, `seed`, `prefix_messages`,
+#'     `template_set`, `prompt_templates`, `complete`, and `failure`.}
 #' }
+#' With `n_groups > 1`, `groups` holds one such object per group. Each
+#' prefix and arm records `metadata$group_id`. The combined `probes` and
+#' `injections` tables include `group_id`. The combined usage counts the
+#' prefix once per group. Access an arm with `x$groups[[1]]$arms[[1]]`.
+#'
 #' When a call fails, the run stops with an error of class
-#' `focusgroup_incomplete_arms` whose `partial` field holds the
-#' `focus_group_arms` object built from what was completed, with the arm
-#' that failed, if any, as a partial session; its `arm` field names that arm
-#' and its `parent` field holds the original error.
+#' `focusgroup_incomplete_arms`. Its `partial` field holds the
+#' `focus_group_arms` object built from what was completed, with the failed
+#' arm, if any, as a partial session. Its `arm` field names that arm, and
+#' its `parent` field holds the original error.
 #' @seealso [fg_injection()], [fg_probe()], [run_focus_group()].
 #' @examples
 #' cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
 #'                         api_key = LLMR::llm_api_key_env("GROQ_API_KEY"))
 #' scripted <- function(experiments, ...) {
 #'   experiments$response_text <- "Evening hours matter most to people who work."
+#'   experiments$finish_reason <- "stop"
 #'   experiments
 #' }
 #' guide <- list(Opening = "Welcome the participants.",
@@ -591,14 +609,14 @@ print.fg_probe <- function(x, ...) {
 #' out <- run_focus_group_arms(
 #'   "Library hours", cfg, arms = arms, n_participants = 2, guide = guide,
 #'   flow = "round_robin", verbose = FALSE,
-#'   probes = fg_probe("From 1 to 7, how strongly do you favor longer hours?",
+#'   n_groups = 2, seed = 110,
+#'   probes = fg_probe("Who would benefit from longer hours?",
 #'                     at = list(fg_after_item(3), "end")),
 #'   .runner = scripted)
 #' out
-#' out$probes[, c("arm", "point", "agent_id", "answer")]
+#' out$probes[, c("group_id", "arm", "point", "agent_id", "answer")]
 #'
-#' # Continue a recorded session from its third participant turn: as recorded,
-#' # and with P2 saying something else there.
+#' # Regenerate turn three or give P2 a scripted turn there.
 #' session <- run_focus_group("Library hours", cfg, n_participants = 2,
 #'                            guide = guide, flow = "round_robin",
 #'                            verbose = FALSE, .runner = scripted)
@@ -624,16 +642,20 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
                                  max_calls = 120L, confirm = FALSE,
                                  max_tokens_config = NULL,
                                  reasoning_effort = NULL,
-                                 on_desire_failure = c("error", "random"),
+                                 on_desire_failure = c("random", "error"),
                                  probes = NULL, moderator_verbatim = FALSE,
                                  call_on_silent = c("opening", "midpoint", "end"),
                                  call_on_text = NULL, handles = NULL,
-                                 final_summary = TRUE, .runner = NULL) {
-  if (inherits(topic, c("FocusGroup", "focus_group_result"))) {
+                                 final_summary = TRUE, .runner = NULL,
+                                 agents = NULL, prompt_templates = "default",
+                                 n_groups = 1L, context_limit = 64000L) {
+  n_groups <- .fg_positive_whole(n_groups, "n_groups")
+  recorded <- inherits(topic, c("FocusGroup", "focus_group_result"))
+  if (recorded) {
     # A recorded session fixes these; they must be left out.
     fixed <- c("n_participants", "guide", "demographics", "survey_responses", "flow",
                "message_mode", "max_participant_responses", "on_desire_failure",
-               "moderator_verbatim", "call_on_silent", "call_on_text", "handles")
+               "moderator_verbatim", "call_on_silent", "call_on_text", "handles", "agents")
     frame <- environment()
     given <- fixed[!vapply(fixed, function(name) {
       eval(call("missing", as.name(name)), frame)
@@ -646,32 +668,88 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
     if (missing(config)) {
       stop("`config` must be an explicit `llm_config` object.", call. = FALSE)
     }
-    out <- .fg_continue_arms(
-      record = topic, config = config, arms = arms, probes = probes, seed = seed,
-      verbose = verbose, max_calls = max_calls, confirm = confirm,
-      final_summary = final_summary, reasoning_effort = reasoning_effort,
-      max_tokens_config = max_tokens_config, .runner = .runner, seed_env = frame)
-    if (verbose) cat("Arms complete.\n")
-    return(out)
+    if (missing(prompt_templates)) prompt_templates <- NULL
+    if (missing(context_limit)) context_limit <- NULL
   }
   message_mode <- match.arg(message_mode)
   on_desire_failure <- match.arg(on_desire_failure)
   arms <- .fg_arm_list(arms)
-  setup <- .fg_session_setup(
-    topic = topic, config = config, n_participants = n_participants,
-    guide = guide, demographics = demographics,
-    survey_responses = survey_responses, flow = flow, seed = seed,
-    message_mode = message_mode, verbose = verbose,
-    max_participant_responses = max_participant_responses,
-    max_calls = max_calls, confirm = confirm,
-    max_tokens_config = max_tokens_config, reasoning_effort = reasoning_effort,
-    on_desire_failure = on_desire_failure, probes = probes,
-    moderator_verbatim = moderator_verbatim, call_on_silent = call_on_silent,
-    call_on_text = call_on_text, handles = handles,
-    final_summary = final_summary, n_arms = length(arms),
-    .runner = .runner, seed_env = environment())
-  setup$final_summary <- final_summary
-  out <- .fg_execute_arms(setup, arms, verbose)
+  first <- arms[[which(lengths(arms) > 0L)[1]]][[1]]$at
+  if (missing(config)) config <- NULL
+  one_group <- function(seed) {
+    if (recorded) {
+      return(.fg_continue_arms(
+        record = topic, config = config, arms = arms, probes = probes, seed = seed,
+        verbose = verbose, max_calls = max_calls, confirm = confirm,
+        final_summary = final_summary, reasoning_effort = reasoning_effort,
+        max_tokens_config = max_tokens_config, .runner = .runner, seed_env = environment(),
+        n_groups = n_groups, prompt_templates = prompt_templates, context_limit = context_limit))
+    }
+    setup <- .fg_session_setup(
+      topic = topic, config = config, n_participants = n_participants,
+      guide = guide, demographics = demographics,
+      survey_responses = survey_responses, flow = flow, seed = seed,
+      message_mode = message_mode, verbose = verbose,
+      max_participant_responses = max_participant_responses,
+      max_calls = max_calls, confirm = confirm,
+      max_tokens_config = max_tokens_config, reasoning_effort = reasoning_effort,
+      on_desire_failure = on_desire_failure, probes = probes,
+      moderator_verbatim = moderator_verbatim, call_on_silent = call_on_silent,
+      call_on_text = call_on_text, handles = handles,
+      final_summary = final_summary, n_arms = length(arms),
+      .runner = .runner, seed_env = environment(), agents = agents,
+      prompt_templates = prompt_templates, context_limit = context_limit,
+      n_groups = n_groups, branch = first)
+    setup$final_summary <- final_summary
+    .fg_execute_arms(setup, arms, verbose)
+  }
+  if (recorded && inherits(.runner, "fg_turn_runner")) {
+    return(.fg_turn_groups(one_group, n_groups, seed))
+  }
+  if (n_groups == 1L) {
+    out <- one_group(seed)
+  } else {
+    .fg_check_seed(seed)
+    if (!is.null(seed)) {
+      withr::local_preserve_seed()
+      withr::local_seed(as.integer(seed))
+    }
+    groups <- list()
+    for (i in seq_len(n_groups)) {
+      group_seed <- if (is.null(seed) || i == 1L) seed else sample.int(.Machine$integer.max, 1L)
+      result <- tryCatch(one_group(group_seed), focusgroup_incomplete_arms = identity)
+      failure <- inherits(result, "focusgroup_incomplete_arms")
+      group <- if (failure) result$partial else result
+      group$metadata$group_id <- i
+      group$prefix$metadata$group_id <- i
+      group$prefix$focus_group$records$info$group_id <- i
+      for (name in names(group$arms)) {
+        group$arms[[name]]$metadata$group_id <- i
+        group$arms[[name]]$focus_group$records$info$group_id <- i
+      }
+      for (table in c("probes", "injections")) {
+        group[[table]]$group_id <- rep(i, nrow(group[[table]]))
+      }
+      groups[[i]] <- group
+      if (failure) break
+    }
+    usage <- Reduce(`+`, lapply(groups, function(g) unlist(g$usage)))
+    meta <- group$metadata
+    meta$arms <- names(arms)
+    meta$n_groups <- n_groups
+    meta$seed <- as.integer(seed %||% NA_integer_)
+    meta$group_id <- NULL
+    meta$prefix_messages <- vapply(groups, function(g) g$metadata$prefix_messages, integer(1))
+    out <- structure(list(groups = groups, branch_point = groups[[1]]$branch_point,
+      probes = do.call(rbind, lapply(groups, `[[`, "probes")),
+      injections = do.call(rbind, lapply(groups, `[[`, "injections")),
+      usage = as.list(usage), metadata = meta), class = c("focus_group_arms", "list"))
+    if (failure) {
+      result$partial <- out
+      result$group_id <- i
+      stop(result)
+    }
+  }
   if (verbose) cat("Arms complete.\n")
   out
 }
@@ -735,7 +813,8 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
 # message construction of the record are in force while they run.
 .fg_continue_arms <- function(record, config, arms, probes, seed, verbose, max_calls,
                               confirm, final_summary, reasoning_effort,
-                              max_tokens_config, .runner, seed_env) {
+                              max_tokens_config, .runner, seed_env, n_groups,
+                              prompt_templates, context_limit) {
   .fg_validate_config(config)
   .fg_check_seed(seed)
   reasoning_effort <- .fg_validate_reasoning_effort(reasoning_effort)
@@ -771,7 +850,7 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
 
   fg <- focus_group_from_transcript(record)
   info <- fg$records$info %||% list()
-  flow_name <- info$recorded$flow %||% .fg_flow_name(fg$turn_taking_flow)
+  flow_name <- info$recorded$flow %|NA|% .fg_flow_name(fg$turn_taking_flow)
   if (!flow_name %in% c("round_robin", "probabilistic", "desire_based")) {
     stop("A session with the custom turn-taking flow '", flow_name, "' cannot be ",
          "continued: its state cannot be rebuilt from the record.", call. = FALSE)
@@ -812,39 +891,41 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
          .fg_event_label(branch_event), " lies beyond them.", call. = FALSE)
   }
 
-  # The settings the continuation runs under: the record's, with the
-  # model configuration, the runner, and any new limits given here.
+  # The continuation uses the recorded settings with the supplied overrides.
   for (agent in fg$agents) {
     agent$config <- config
     agent$.runner <- .runner
   }
   fg$admin_config <- config
   if (!is.null(reasoning_effort)) fg$reasoning_effort <- reasoning_effort
-  caps <- c(utterance = "max_tokens_utterance", moderator = "max_tokens_moderator",
-            desire = "max_tokens_desire", desire_retry = "max_tokens_desire_retry",
-            summary = "max_tokens_summary", interim_summary = "max_tokens_interim_summary",
-            probe = "max_tokens_probe")
-  unknown <- setdiff(names(max_tokens_config %||% list()), names(caps))
-  if (length(unknown)) {
-    stop("Unknown `max_tokens_config` element(s): ", paste(unknown, collapse = ", "), ".",
-         call. = FALSE)
-  }
-  for (cap in names(max_tokens_config %||% list())) {
-    value <- max_tokens_config[[cap]]
-    if (!is.numeric(value) || length(value) != 1L || is.na(value) || !is.finite(value) ||
-        value < 1 || value != floor(value)) {
-      stop("`max_tokens_config$", cap, "` must be one positive whole number.", call. = FALSE)
+  # A file without a template set does not distinguish package defaults
+  # from limits supplied by the caller.
+  if (is.na(fg$template_set) && !identical(info$source, "transcript")) {
+    defaults <- c(utterance = 160, moderator = 400, desire = 16, desire_retry = 256,
+                  summary = 400, interim_summary = 250)
+    for (key in names(defaults)) {
+      field <- paste0("max_tokens_", key)
+      if (isTRUE(fg[[field]] == defaults[[key]])) fg[[field]] <- NULL
     }
-    fg[[caps[[cap]]]] <- value
+    warning("The file does not distinguish built-in limits from user limits. ",
+            "The continuation omits limits equal to the built-in values. ",
+            "Set `max_tokens_config` to supply them.", call. = FALSE)
   }
+  .fg_set_caps(fg, max_tokens_config)
+  if (!is.null(prompt_templates)) {
+    fg$prompt_templates <- .fg_templates(prompt_templates)
+    fg$template_set <- if (is.character(prompt_templates)) prompt_templates else "custom"
+    fg$call_on_text <- .fg_check_call_on_text(fg$prompt_templates$call_on_text)
+  } else if (is.na(fg$template_set)) {
+    fg$template_set <- if (length(info$recorded$template_names)) "custom" else "default"
+  }
+  if (!is.null(context_limit)) fg$context_limit <- .fg_positive_whole(context_limit, "context_limit")
   message_mode <- fg$message_mode %||% .fg_message_mode()
   options <- list(focusgroup.message_mode = message_mode)
-  rules <- info$standing_rules
-  if (is.character(rules$participant) && !is.na(rules$participant)) {
-    options$focusgroup.participant_rules <- rules$participant
-  }
-  if (is.character(rules$moderator) && !is.na(rules$moderator)) {
-    options$focusgroup.moderator_rules <- rules$moderator
+  if (is.null(prompt_templates)) {
+    rules <- info$standing_rules
+    if (!is.null(rules$participant)) fg$prompt_templates$participant_rules <- rules$participant
+    if (!is.null(rules$moderator)) fg$prompt_templates$moderator_rules <- rules$moderator
   }
   if (is.character(info$disclosure) && !is.na(info$disclosure)) {
     options$focusgroup.disclosure <- info$disclosure
@@ -886,8 +967,35 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
          "Give one with focus_group_from_transcript(x, personas = ...).", call. = FALSE)
   }
 
-  estimated <- .fg_continuation_estimate(fg, probes, final_summary) * as.double(length(arms))
-  estimated <- .fg_validate_estimate(estimated)
+  # Check only the stored wording the continuation can send.
+  moderator_keys <- unlist(lapply(later, .fg_moderator_keys,
+                                templates = fg$prompt_templates, template_set = fg$template_set,
+                                warn = FALSE))
+  interim <- .fg_interim_reserve(vapply(fg$question_script, `[[`, "", "phase"),
+    k + max(0, priv$last_summary_round + .fg_summary_cooldown - priv$current_round))
+  keys <- c(moderator_keys, if (length(moderator_keys)) "moderator_rules",
+            if (message_mode == "flat") "participant_utterance_subtle_persona" else
+              c("participant_turn_instruction", "participant_rules", "self_state_header"),
+            "handle", "utterance_retry", "history_summary", "earlier_summary",
+            "addressed_cue", "called_on_cue",
+            if (flow_name == "desire_based") {
+              if (message_mode == "flat") "participant_desire_to_talk_nuanced" else
+                c("participant_desire_instruction", "desire_system")
+            },
+            if (length(probes)) c("participant_probe_instruction", "participant_rules", "probe_retry"),
+            if (any(vapply(probes, function(p) !is.null(p$scale), logical(1)))) "participant_probe_reask",
+            if (final_summary || interim > 0L) c("discussion_summary", "analysis_retry"),
+            if (interim > 0L) "summary_takeaways",
+            if (final_summary) c("summary_overview", "summary_row", "summary_id"))
+  .fg_templates(fg$prompt_templates[intersect(keys, names(fg$prompt_templates))])
+  if (any(fg$call_on_silent$items >= k)) .fg_check_call_on_text(fg$call_on_text)
+
+  estimated <- .fg_continuation_estimate(fg, probes, final_summary, interim) * as.double(length(arms))
+  shared <- sum(vapply(probes, function(p) {
+    if (!any(vapply(p$at, function(at) .fg_point_event(at) == branch_event, logical(1)))) return(0)
+    length(p$participants %||% participant_ids) * (if (is.null(p$scale)) 1 else 2)
+  }, numeric(1)))
+  estimated <- .fg_validate_estimate((estimated - shared * (length(arms) - 1)) * n_groups)
   if (is.null(.runner) && estimated > max_calls && !confirm) {
     stop("Estimated model outputs (", estimated, ") exceed `max_calls` (",
          as.integer(max_calls), "). Increase `max_calls` or set `confirm = TRUE`.",
@@ -903,8 +1011,7 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
     point = .fg_event_label(branch_event),
     prefix_messages = length(log),
     prefix_last_message_id = as.integer(log[[length(log)]]$message_id),
-    prefix_calls = length(fg$records$calls),
-    prefix_hash = .fg_prefix_hash(log))
+    prefix_calls = length(fg$records$calls))
   if (verbose) {
     cat("Continuing the recorded session from ", .fg_event_label(branch_event),
         " after ", length(log), " message(s)\n", sep = "")
@@ -915,10 +1022,11 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
                 run_meta = list(seed = seed,
                                 on_desire_failure = .fg_flow_params(
                                   fg$turn_taking_flow)$on_desire_failure))
+  if (inherits(.runner, "fg_turn_runner")) {
+    return(.fg_turn_run(setup, arms, branch_event, options))
+  }
   .fg_execute_arms(setup, arms, verbose, run = function() {
-    # A probe at the branch point is asked once, on the rebuilt state, so
-    # that every arm shares its answers, as run_focus_group_arms() asks it
-    # in the prefix of a new session.
+    # Ask a probe at the branch point once so every arm shares its answers.
     at_branch <- Filter(function(probe) branch_event %in% probe$events, plan$probes)
     if (length(at_branch)) {
       priv$with_records(for (probe in at_branch) priv$run_probe(probe, branch_event, verbose))
@@ -933,7 +1041,7 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
 # turns, the call-ons from the current item on, the probes, and the final
 # summary, with a desire score per participant before each turn the flow
 # chooses.
-.fg_continuation_estimate <- function(fg, probes, final_summary) {
+.fg_continuation_estimate <- function(fg, probes, final_summary, interim) {
   priv <- fg$.__enclos_env__$private
   state <- priv$state
   k <- state$item
@@ -953,14 +1061,8 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
       (if (is.null(p$scale)) 1 else 2)
   }, numeric(1)))
   sum(!verbatim[later]) + turns + desire + call_ons + probe_outputs +
+    interim +
     (if (isTRUE(final_summary)) 1 else 0)
-}
-
-# The hash of a transcript prefix: the message ids, speakers, and texts.
-.fg_prefix_hash <- function(log) {
-  LLMR::llm_hash(lapply(log, function(m) {
-    list(as.integer(m$message_id), as.character(m$speaker_id), as.character(m$text))
-  }))
 }
 
 .fg_arms_result <- function(prefix, branches, setup, failure = NULL) {
@@ -1012,12 +1114,13 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
     usage = as.list(total),
     metadata = list(
       topic = prefix$topic,
+      template_set = prefix$template_set,
+      prompt_templates = prefix$prompt_templates,
       branch_point = point,
       arms = names(branches),
       estimated_calls = as.integer(setup$estimated_calls),
       seed = if (is.null(setup$run_meta$seed)) NA_integer_ else as.integer(setup$run_meta$seed),
       prefix_messages = as.integer(info$prefix_messages %||% length(prefix$conversation_log)),
-      prefix_hash = info$prefix_hash %||% NA_character_,
       complete = is.null(failure),
       failure = failure
     )
@@ -1026,8 +1129,9 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
 
 #' Print Focus Group Arms
 #'
-#' Prints the topic, the branch point, each arm's message count, and the
-#' total token count.
+#' Prints the topic and token total. For one group it shows the branch
+#' point and message counts by arm. For several groups it shows the
+#' group count and arm names.
 #' @param x A `focus_group_arms` object.
 #' @param ... Unused.
 #' @return `x`, invisibly.
@@ -1036,6 +1140,12 @@ run_focus_group_arms <- function(topic, config, arms, n_participants = 6,
 print.focus_group_arms <- function(x, ...) {
   cat("<focus_group_arms>\n")
   cat("Topic: ", x$metadata$topic, "\n", sep = "")
+  if (length(x$groups)) {
+    cat("Groups: ", length(x$groups), " | Arms: ", paste(x$metadata$arms, collapse = ", "), "\n", sep = "")
+    cat("Tokens: ", .fg_usage_text(x$usage$total, x$usage$unknown), "\n", sep = "")
+    cat(.fg_usage_note(x$usage$unknown))
+    return(invisible(x))
+  }
   cat("Branch point: ", x$branch_point, " after ", x$metadata$prefix_messages,
       " shared message(s)\n", sep = "")
   for (name in names(x$arms)) {

@@ -1,3 +1,16 @@
+# FocusGroup 0.6.0
+
+* Requires LLMR 0.10.0.
+* No output cap or temperature unless you set one.
+* `prompt_templates` replaces any sentence. The set `"plain"` leaves out style advice.
+* `run_focus_group(agents = )` takes your own agents.
+* `run_focus_group_arms(n_groups = )` runs several groups per arm.
+* A failed desire score leaves one participant out of the round. It stopped the session before.
+* Sessions record the model that answered and the settings not sent.
+* Studio: stop at any turn, save sessions, download files that rebuild the tables.
+* Removed `prefix_hash` and `source_hash`.
+* Fixed: decimal desire scores, transcript import, nested placeholders.
+
 # FocusGroup 0.5.6
 
 ## The bundled ANES personas

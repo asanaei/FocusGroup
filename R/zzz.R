@@ -10,26 +10,19 @@
 #' also hold an imported transcript for analysis.
 #'
 #' @details
-#' [run_focus_group()] accepts phase counts or ordered moderator instructions
-#' and returns a structured `focus_group_result`. For direct construction,
-#' create [FGAgent] objects and a [ConversationFlow], then pass them to
-#' [FocusGroup]. Built-in flows are constructed with
-#' [create_conversation_flow()].
+#' [run_focus_group()] runs a guide with a prepared roster or with participants
+#' built from respondent data. Its default roster draws from a United States
+#' survey. [run_focus_group_arms()]
+#' compares continuations of a shared discussion. See [run_focus_group()]
+#' for the design choices and limits of a simulation.
 #'
-#' [create_agents()], [create_agents_from_data()], and
-#' [create_agents_from_survey()] construct agents from direct personas or
-#' respondent records. [focus_group_from_transcript()] imports an existing
-#' transcript without generating new turns.
+#' Use [focus_group_from_transcript()] to import a transcript and
+#' [analyze_focus_group()] for offline statistics. [summarize_focus_group()]
+#' asks a model for claims with citations to the discussion.
 #'
-#' Model calls require an explicit `config` built with [LLMR::llm_config()].
-#' The high-level runner and agent constructors accept `.runner`, an optional
-#' function used instead of live model calls. It uses a request and response
-#' data-frame format.
-#' Descriptive analysis of an imported transcript does not require a provider
-#' call. Model summaries and thematic analysis are opt-in through an explicit
-#' `config`.
+#' [LLMR::llm_config()] selects a model. A prepared roster can supply
+#' the configuration. Pass a function as `.runner` for scripted replies.
 #'
-#' @author Ali Sanaei \email{sanaei@@uchicago.edu}
 #' @keywords package focus-group llm simulation qualitative-research
 "_PACKAGE"
 

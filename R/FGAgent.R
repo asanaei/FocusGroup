@@ -1,6 +1,3 @@
-# File: R/FGAgent.R
-# Purpose: Defines the FGAgent R6 class for focus group participants and moderators.
-
 #' @import R6
 #' @importFrom LLMR call_llm_robust llm_config
 NULL
@@ -12,44 +9,45 @@ NULL
 #' generate utterances and express a desire to speak.
 #'
 #' @field id Character. Unique identifier for the agent.
-#' @field persona_description Character. Textual description of the agent's persona,
+#' @field persona_description Character. Description of the agent's persona,
 #'   derived from demographics, survey responses, or direct input.
-#' @field communication_style_instruction Character. A specific instruction about the agent's
-#'   communication style, to be included in prompts.
+#' @field communication_style_instruction Character. An instruction about the
+#'   agent's communication style, to be included in prompts.
 #' @field config An `llm_config` object (from the `LLMR` package) specifying the
 #'   LLM provider, model, API key, and other parameters for this agent.
 #' @field .runner `NULL` or a function used instead of live model calls. It
 #'   receives a data frame with `config` and `messages` list-columns and returns
 #'   those rows with at least `response_text`.
-#' @field is_moderator Logical. `TRUE` if the agent is the moderator, `FALSE` otherwise.
-#' @field history List. A log of utterances made by this agent during the simulation.
+#' @field is_moderator Logical. `TRUE` if the agent is the moderator, `FALSE`
+#'   otherwise.
+#' @field history List. The agent's utterances during the simulation.
 #' @field tokens_sent_agent Numeric. Tokens sent by this agent's calls, as
 #'   reported; calls that reported no count add nothing.
 #' @field tokens_received_agent Numeric. Tokens received by this agent's calls,
 #'   as reported.
-#' @field tokens_total_agent Numeric. Total tokens of this agent's calls: each
-#'   call's reported total, or its sent and received counts when it reported
-#'   no total.
-#' @field usage_unknown_agent Numeric. Number of this agent's calls whose usage
-#'   was incomplete, so that the three token fields are lower bounds when it is
-#'   positive; `NA` when that number cannot be determined.
+#' @field tokens_total_agent Numeric. Total tokens across this agent's calls,
+#'   using each call's reported total or, if absent, its sent and received
+#'   counts.
+#' @field usage_unknown_agent Numeric. Number of this agent's calls with
+#'   incomplete usage. When positive, the three token fields are lower bounds.
+#'   `NA` when the number cannot be determined.
 #'
 #' @section Customizing Agents:
-#' `FGAgent` is designed to be flexible:
 #' \itemize{
-#'   \item **Per-Agent LLM Configuration**: Each agent is initialized with its own
-#'     `llm_config` (stored in the `config` field). This allows different
-#'     agents to use different LLMs, temperatures, or even providers.
-#'   \item **Persona Definition**: The `agent_details` (containing `demographics`,
-#'     `survey_responses`, `direct_persona_description`, and/or `communication_style`)
-#'     are used to construct the `persona_description` and `communication_style_instruction`.
-#'   \item **Subclassing**: For advanced customization, inherit from `FGAgent` to override
-#'     methods or add new fields.
+#'   \item **Per-Agent LLM Configuration**: Each agent is initialized with its
+#'     own `llm_config` in the `config` field. Agents can use different LLMs,
+#'     temperatures, or providers.
+#'   \item **Persona Definition**: The `agent_details` contain `demographics`,
+#'     `survey_responses`, `direct_persona_description`, and/or
+#'     `communication_style`. The agent uses these fields to write its
+#'     persona and communication instructions.
+#'   \item **Subclassing**: Inherit from `FGAgent` to override methods or add
+#'     fields.
 #' }
 #'
 #' @return An R6 generator. `FGAgent$new(id, agent_details, config,
 #'   is_moderator = FALSE, .runner = NULL)` returns an `FGAgent`;
-#'   [create_agents()] and its relatives construct whole rosters.
+#'   [create_agents()] and related functions construct complete rosters.
 #' @examples
 #' cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
 #'                         api_key = LLMR::llm_api_key_env("GROQ_API_KEY"))
@@ -68,9 +66,9 @@ FGAgent <- R6::R6Class("FGAgent",
     .runner = NULL,
     #' @field role Character. "moderator" or "participant" for convenience in reports.
     role = NULL,
-    #' @field demographics Named list. Raw demographics used to build persona.
+    #' @field demographics Named list of demographic fields for the persona.
     demographics = NULL,
-    #' @field survey_responses Named list. Raw survey responses used to build persona.
+    #' @field survey_responses Named list of survey answers for the persona.
     survey_responses = NULL,
     #' @field handle Character or `NULL`. The label under which this agent
     #'   appears in the discussion and by which it recognizes its own turns,
@@ -84,7 +82,7 @@ FGAgent <- R6::R6Class("FGAgent",
     tokens_total_agent = 0,
     usage_unknown_agent = 0,
 
-    #' @description Initialize a new FGAgent.
+    #' @description Create a participant or moderator.
     #' @param id Character. A unique identifier for the agent.
     #' @param agent_details List. Contains information to build the agent's persona.
     #'   Can include:
@@ -120,7 +118,6 @@ FGAgent <- R6::R6Class("FGAgent",
       self$.runner <- .runner
       self$is_moderator <- is_moderator
       self$role <- if (is_moderator) "moderator" else "participant"
-      # Expose raw inputs for reporting/analysis convenience
       self$demographics <- agent_details$demographics %||% list()
       self$survey_responses <- agent_details$survey_responses %||% list()
       self$history <- list()
@@ -129,7 +126,11 @@ FGAgent <- R6::R6Class("FGAgent",
       self$tokens_total_agent <- 0
       self$usage_unknown_agent <- 0
 
-      persona_elements <- private$construct_persona_elements(agent_details, is_moderator)
+      private$details <- agent_details
+      persona_elements <- agent_details$rendered %||%
+        private$construct_persona_elements(agent_details, is_moderator)
+      private$templates <- agent_details$templates
+      private$rendered <- persona_elements
       self$persona_description <- persona_elements$description
       self$communication_style_instruction <- persona_elements$style_instruction
 
@@ -142,25 +143,27 @@ FGAgent <- R6::R6Class("FGAgent",
     #' @param topic Character. The current discussion topic.
     #' @param conversation_history_string Character. Formatted string of recent conversation history.
     #' @param utterance_prompt_template Character. The prompt template to use.
-    #' @param max_tokens_utterance Integer. Maximum tokens for the generated utterance.
+    #' @param max_tokens_utterance Optional token limit when the configuration
+    #'   has none. A capped empty or cut-off reply gets one retry with a
+    #'   larger limit. An uncapped incomplete reply stops the turn.
     #' @param current_moderator_question Character. The current question posed by the moderator.
     #' @param conversation_summary_so_far Character. A summary of earlier parts of the conversation.
     #' @param current_phase Character. The current phase of the focus group (e.g., "icebreaker", "exploration").
-    #' @param conversation_log List or NULL. The structured conversation log,
-    #'   with speakers under the labels this agent is to see. When
-    #'   supplied (and the template is not a legacy flat template), the message is
-    #'   built role-flipped: this agent's own prior turns, those under its
-    #'   `handle` (or, without one, its `id`), become `assistant`
-    #'   messages and others' become labeled `user` messages. `NULL` keeps the
-    #'   legacy flat single-user-message construction. In a session, the flat
-    #'   message of a participant opens with the sentence that tells it its
-    #'   handle ("In this discussion you are P3.").
+    #' @param conversation_log List of turns with speakers labeled by handle.
+    #'   The agent reads its own turns as `assistant` messages and the other
+    #'   speakers' turns as labeled `user` messages. It matches its turns by
+    #'   handle or, if it has no handle, by ID. The agent receives one user
+    #'   message when the log is `NULL` or when the template contains a
+    #'   conversation history or persona placeholder. In a session, that
+    #'   message starts by naming the participant's handle.
+    #' @param template_values Additional values for moderator templates.
     #' @param standing_rules Character or NULL. The system-message standing rules
     #'   (persona-anchoring, safety, etc.) for the role-flipped path; `NULL` uses a
     #'   built-in default appropriate to the agent's role.
     #' @param self_state Logical. If `TRUE` (default), a compact "points you have
     #'   already made" digest of the agent's own prior turns is added to the system
-    #'   message (participants only) to discourage self-repetition.
+    #'   message for participant turns in roleflip mode. See
+    #'   `self_state_header` in [get_default_prompt_templates()].
     #' @param call_params Optional named list of model parameters written over
     #'   the agent's configuration for this utterance and its retry, such as
     #'   `list(reasoning_effort = "low")`.
@@ -181,58 +184,41 @@ FGAgent <- R6::R6Class("FGAgent",
     generate_utterance = function(topic,
                                   conversation_history_string,
                                   utterance_prompt_template,
-                                  max_tokens_utterance = 150,
+                                  max_tokens_utterance = NULL,
                                   current_moderator_question = "N/A",
                                   conversation_summary_so_far = "N/A",
                                   current_phase = "discussion",
                                   conversation_log = NULL,
                                   standing_rules = NULL,
                                   self_state = TRUE,
-                                  call_params = NULL) {
+                                  call_params = NULL, template_values = list()) {
 
       if (is.null(self$config)) {
         stop("An explicit config is required to generate an utterance.", call. = FALSE)
       }
 
+      templates <- self$prompt_templates %||% get_default_prompt_templates()
       prompt_values <- list(
         persona_description = self$persona_description,
         communication_style_instruction = self$communication_style_instruction %||% "",
         topic = topic,
-        conversation_history = conversation_history_string %||% "No prior messages in this segment.",
+        conversation_history = conversation_history_string %||% templates$empty_segment,
         current_moderator_question = current_moderator_question %||% "N/A",
         conversation_summary_so_far = conversation_summary_so_far %||% "N/A",
-        focus_group_purpose = "{{focus_group_purpose}}", # This will be filled by FocusGroup if template uses it
-        last_speaker_id = "{{last_speaker_id}}",
-        last_utterance_text = "{{last_utterance_text}}",
-        other_participant_id_placeholder = "{{other_participant_id_placeholder}}", # For moderator prompts
-        dominant_speaker_id_placeholder = "{{dominant_speaker_id_placeholder}}",
-        quiet_speaker_id_placeholder = "{{quiet_speaker_id_placeholder}}",
-        next_focus_group_question = "{{next_focus_group_question}}"
+        current_phase = current_phase
       )
-      final_prompt <- replace_placeholders(utterance_prompt_template, prompt_values)
-
-      # If topic is missing/empty, remove any topic-specific lines from the prompt to avoid empty 'Main topic' statements
+      # Remove an empty topic line before inserting any conversation text.
       if (is.null(topic) || !nzchar(trimws(topic))) {
-        # Remove lines mentioning the topic to avoid prompting the model to output an empty topic line
-        final_prompt <- gsub("(?mi)^.*\\b(main topic|focus group topic)\\b.*$", "", final_prompt, perl = TRUE)
-        # Collapse excessive blank lines
-        final_prompt <- gsub("\n{3,}", "\n\n", final_prompt)
-        final_prompt <- sub("^(\n)+", "", final_prompt)
+        utterance_prompt_template <- gsub("(?mi)^.*\\b(main topic|focus group topic)\\b.*$", "", utterance_prompt_template, perl = TRUE)
+        utterance_prompt_template <- gsub("\n{3,}", "\n\n", utterance_prompt_template)
+        utterance_prompt_template <- sub("^(\n)+", "", utterance_prompt_template)
       }
 
-      current_config <- self$config
-      configured_max_tokens <- current_config$model_params$max_tokens
-      current_config$model_params$max_tokens <-
-        configured_max_tokens %||% max_tokens_utterance
-      current_config$model_params$temperature <- current_config$model_params$temperature %||% 0.7
-      current_config <- .fg_with_params(current_config, call_params)
+      final_prompt <- replace_placeholders(utterance_prompt_template, c(prompt_values, template_values))
+      current_config <- .fg_with_params(self$config, call_params, max_tokens_utterance)
 
-      # Build the messages. A legacy/custom template that inlines the transcript
-      # (via {{conversation_history}}/{{persona_description}}) keeps the old
-      # single-user-message path so user customizations run byte-for-byte. The
-      # default path role-flips: persona+rules -> system, the transcript -> own
-      # turns as assistant and others as labeled user, the current question ->
-      # trailing user instruction.
+      # Templates with history or persona placeholders put that content in
+      # one user message. A turn instruction uses separate messages for context.
       legacy_template <- grepl("\\{\\{(conversation_history|persona_description)\\}\\}",
                                utterance_prompt_template)
       if (legacy_template || is.null(conversation_log)) {
@@ -247,101 +233,25 @@ FGAgent <- R6::R6Class("FGAgent",
           if (!is.null(conversation_summary_so_far) &&
               nzchar(conversation_summary_so_far) &&
               !identical(conversation_summary_so_far, "N/A"))
-            paste0("Summary of earlier discussion: ", conversation_summary_so_far),
-          standing_rules %||% .fg_standing_rules(self$is_moderator)
+            replace_placeholders(templates$earlier_summary, list(summary = conversation_summary_so_far)),
+          standing_rules %||% if (self$is_moderator) templates$moderator_rules else templates$participant_rules
         ), collapse = "\n\n")
         instruction <- final_prompt   # the filled template = this turn's task/question
         ss <- if (isTRUE(self_state) && !self$is_moderator)
-          .fg_self_state(transcript, own) else NULL
+          .fg_self_state(transcript, own, header = templates$self_state_header) else NULL
         msgs <- .fg_build_agent_messages(transcript, own, sys_text,
-                                         instruction = instruction, self_state = ss)
+                                         instruction = instruction, self_state = ss, templates = templates)
       }
 
       usage <- .fg_usage_recorder()
       on.exit(.fg_add_agent_usage(self, usage$value()), add = TRUE)
       call_type <- if (isTRUE(self$is_moderator)) "moderator" else "participant"
-      response_obj <- .fg_call_llm(
-        config = current_config,
-        messages = msgs,
-        .runner = self$.runner, .usage = usage$add,
-        tries = 5,
-        wait_seconds = 2,
-        backoff_factor = 3,
-        .call = list(type = call_type, agent_id = self$id, attempt = 1L)
-      )
-
-      utterance_text <- .fg_response_text(response_obj)
-      final_response_obj <- response_obj
-      
-      # With role-flip the agent's own voice is in the assistant channel, so the
-      # "As <id>..." leakage the old persona-specific rewrites fought is rare.
-      # Keep one thin guard against a leading role preamble, and remove a
-      # label the agent wrote for itself ("P3:", "**MOD:**"); drop the rest.
-      original_text <- utterance_text
-      labels <- .fg_self_labels(self)
-      unlabeled <- .fg_strip_self_label(trimws(original_text), labels)
-      self_label_removed <- unlabeled$removed
-      utterance_text <- .fg_without_preamble(unlabeled$text)
-      preamble_removed <- !identical(utterance_text, unlabeled$text)
-      .fg_note_call(response_obj, cleaned_text = utterance_text)
-
-      # Fallback: retry once only when the model was actually cut off, returned
-      # nothing, or trailed off mid-thought. A short, well-formed answer ("I
-      # agree.") is normal in a discussion and is left alone; padding it would
-      # make the transcript read artificially.
-      first_finish <- .fg_response_finish(final_response_obj)
-      is_incomplete <- !nzchar(trimws(utterance_text)) ||
-        identical(first_finish, "length") ||
-        grepl("\\.\\.\\.\\s*$", utterance_text)
-      if (is_incomplete) {
-        complete_cue <- paste0(
-          "Important: your prior output was incomplete. Now provide a complete, ",
-          "self-contained response of 3-5 sentences. Do not mention your persona ",
-          "or role. Do not start with 'As a'. Focus on the current question (",
-          current_moderator_question %||% "", ") and the recent discussion."
-        )
-        # Append the cue as a trailing user turn on the same array and renormalize
-        # so it does not sit adjacent to the prior trailing instruction.
-        retry_msgs <- LLMR::ensure_alternating_messages(
-          c(msgs, list(list(role = "user", content = complete_cue))))
-        # The retry exists because the first reply was cut off, so it always
-        # raises the budget, including above a caller's own setting. Reasoning
-        # models spend most of a small budget before emitting any text, so the
-        # floor is generous; max_tokens caps a reply rather than lengthening it.
-        retry_cap <- max(configured_max_tokens %||% max_tokens_utterance, 1024L)
-        if (!is.null(configured_max_tokens) && retry_cap > configured_max_tokens) {
-          message(sprintf(paste(
-            "Retrying an incomplete reply with max_tokens raised from %d to %d",
-            "for this one retry (reasoning models can spend a small budget",
-            "before emitting text)."),
-            as.integer(configured_max_tokens), as.integer(retry_cap)))
-        }
-        current_config$model_params$max_tokens <- retry_cap
-        response_obj2 <- .fg_call_llm(
-          config = current_config,
-          messages = retry_msgs,
-          .runner = self$.runner, .usage = usage$add,
-          tries = 3,
-          wait_seconds = 2,
-          backoff_factor = 2,
-          .call = list(type = call_type, agent_id = self$id, attempt = 2L)
-        )
-        cand <- .fg_strip_self_label(trimws(.fg_response_text(response_obj2)), labels)
-        self_label_removed <- cand$removed
-        stripped <- .fg_without_preamble(cand$text)
-        preamble_removed <- !identical(stripped, cand$text)
-        cand <- stripped
-        .fg_note_call(response_obj2, cleaned_text = cand)
-        retry_incomplete <- !nzchar(cand) ||
-          identical(.fg_response_finish(response_obj2), "length") ||
-          grepl("\\.\\.\\.\\s*$", cand)
-        if (retry_incomplete) {
-          stop("The model returned an incomplete utterance after retry.",
-               call. = FALSE)
-        }
-        utterance_text <- cand
-        final_response_obj <- response_obj2
-      }
+      reply <- .fg_reply(current_config, msgs, self$.runner, usage$add, call_type,
+        replace_placeholders(templates$utterance_retry,
+                             list(current_moderator_question = current_moderator_question)),
+        self$id, labels = .fg_self_labels(self))
+      utterance_text <- reply$text
+      final_response_obj <- reply$response
 
       observed <- usage$value()
       meta <- list(
@@ -354,9 +264,7 @@ FGAgent <- R6::R6Class("FGAgent",
         duration_s    = .fg_response_field(final_response_obj, "duration_s", NA_real_),
         provider      = self$config$provider %||% NA_character_,
         model         = self$config$model %||% NA_character_,
-        metadata      = c(if (isTRUE(self_label_removed)) list(self_label_removed = TRUE),
-                          if (isTRUE(preamble_removed)) list(preamble_removed = TRUE),
-                          list())
+        metadata      = reply$metadata
       )
 
       self$history <- c(self$history, list(list(topic = topic, text = utterance_text, timestamp = Sys.time(), phase = current_phase)))
@@ -369,20 +277,19 @@ FGAgent <- R6::R6Class("FGAgent",
     #' @param topic Character. The current discussion topic.
     #' @param conversation_history_string Character. Formatted string of recent conversation history.
     #' @param desire_prompt_template Character. The prompt template to use for this query.
-    #' @param max_tokens_desire Integer. Maximum tokens for the LLM's response to the desire query.
+    #' @param max_tokens_desire Optional limit for a desire score when the
+    #'   configuration has none.
     #' @param current_moderator_question Character. The current question posed by the moderator.
     #' @param last_speaker_id Character. The label of the agent who spoke last,
     #'   as the agents see it.
     #' @param last_utterance_text Character. The text of the last utterance.
-    #' @param conversation_log List or NULL. The structured conversation log,
-    #'   with speakers under the labels this agent is to see. When
-    #'   supplied (and the template is not a legacy flat template), desire scoring
-    #'   is role-flipped so the agent reads its own prior turns, those under its
-    #'   handle, as its own voice;
-    #'   `NULL` keeps the legacy flat construction.
-    #' @param max_tokens_retry Integer or NULL. The budget of the one retry made
-    #'   when the first reply is empty or cut off; `NULL` uses 256. No retry is
-    #'   made when `max_tokens_desire` is already at least this large.
+    #' @param conversation_log List of turns with speakers labeled by handle.
+    #'   The agent reads its own turns as `assistant` messages. It receives one
+    #'   user message when the log is `NULL` or when the template contains a
+    #'   conversation history or persona placeholder.
+    #' @param max_tokens_retry Optional limit for a second attempt. A capped
+    #'   empty or cut-off reply gets one retry. The limit doubles if this
+    #'   value does not exceed the first limit.
     #' @param call_params Optional named list of model parameters written over
     #'   the agent's configuration for these calls, such as
     #'   `list(reasoning_effort = "low")`.
@@ -397,7 +304,7 @@ FGAgent <- R6::R6Class("FGAgent",
     get_need_to_talk = function(topic,
                                 conversation_history_string,
                                 desire_prompt_template,
-                                max_tokens_desire = 20,
+                                max_tokens_desire = NULL,
                                 current_moderator_question = "N/A",
                                 last_speaker_id = "N/A",
                                 last_utterance_text = "N/A",
@@ -407,30 +314,21 @@ FGAgent <- R6::R6Class("FGAgent",
       if (is.null(self$config)) {
         stop("An explicit config is required for desire scoring.", call. = FALSE)
       }
+      templates <- self$prompt_templates %||% get_default_prompt_templates()
       prompt_values <- list(
         persona_description = self$persona_description,
         topic = topic,
-        conversation_history = conversation_history_string %||% "No prior messages in this segment.",
+        conversation_history = conversation_history_string %||% templates$empty_segment,
         current_moderator_question = current_moderator_question %||% "N/A",
-        last_speaker_id = last_speaker_id %||% "another participant",
-        last_utterance_text = last_utterance_text %||% "(no recent utterance)"
+        last_speaker_id = last_speaker_id %||% templates$another_participant,
+        last_utterance_text = last_utterance_text %||% templates$no_utterance
       )
       final_prompt <- replace_placeholders(desire_prompt_template, prompt_values)
 
-      current_config <- self$config
-      # Desire scoring asks for one integer, so it keeps its own small budget
-      # rather than a caller's generation setting, which is sized for prose.
-      current_config$model_params$max_tokens <- max_tokens_desire
-      # The configuration's temperature, if any, is kept as configured. None
-      # is added when it is unset, since some reasoning models accept only
-      # their native value.
-      current_config <- .fg_with_params(current_config, call_params)
-      retry_tokens <- max_tokens_retry %||% .fg_desire_retry_tokens
+      current_config <- .fg_with_params(self$config, call_params, max_tokens_desire)
 
-      # Desire scoring is still an agent-perspective judgment: if it reads its own
-      # prior turns as external "SpeakerID:" text it can misjudge novelty. Role-
-      # flip when the structured log is available; no self-state block (keep it
-      # cheap). A legacy/custom template that inlines the transcript stays flat.
+      # Assistant messages let the agent recognize its own prior turns when
+      # rating its wish to speak. Templates that inline context stay flat.
       legacy_template <- grepl("\\{\\{(conversation_history|persona_description)\\}\\}",
                                desire_prompt_template)
       if (legacy_template || is.null(conversation_log)) {
@@ -440,62 +338,27 @@ FGAgent <- R6::R6Class("FGAgent",
         desire_msgs <- .fg_build_agent_messages(transcript, .fg_agent_label(self),
                                                 .fg_desire_system_text(self),
                                                 instruction = final_prompt,
-                                                self_state = NULL)
+                                                self_state = NULL, templates = templates)
       }
 
       usage <- .fg_usage_recorder()
       on.exit(.fg_add_agent_usage(self, usage$value()), add = TRUE)
-      score_once <- function(cfg, attempt) {
-        ro <- .fg_call_llm(
-          config = cfg, messages = desire_msgs,
-          .runner = self$.runner, .usage = usage$add,
-          tries = 5, wait_seconds = 2, backoff_factor = 3,
-          .call = list(type = "desire", agent_id = self$id, attempt = attempt)
-        )
-        .fg_note_call(ro, cleaned_text = .fg_response_text(ro))
-        ro
+      reply <- .fg_reply(current_config, desire_msgs, self$.runner, usage$add, "desire",
+                         templates$desire_retry, self$id, retry = max_tokens_retry)
+      sc <- parse_score_0_10(reply$text)
+      if (is.na(sc)) {
+        problem <- "Desire scoring returned no valid score from 0 to 10."
+        .fg_note_call(reply$response, error = problem)
+        stop(problem, call. = FALSE)
       }
-
-      response_obj <- score_once(current_config, 1L)
-      response_text <- .fg_response_text(response_obj)
-
-      # A reasoning model can spend the whole token budget on hidden reasoning and
-      # return an empty (or length-truncated) reply, which would silently score 0
-      # and flatten turn selection. When that happens, retry once with a generous
-      # budget so the visible integer can emerge. Costs nothing for ordinary
-      # models, which answer within the default budget on the first call.
-      truncated <- identical(.fg_response_finish(response_obj), "length")
-      if ((!nzchar(trimws(response_text)) || truncated) &&
-          max_tokens_desire < retry_tokens) {
-        retry_cfg <- current_config
-        retry_cfg$model_params$max_tokens <- retry_tokens
-        response_obj <- score_once(retry_cfg, 2L)
-        response_text <- .fg_response_text(response_obj)
-      }
-
-      fraction_score <- grepl(
-        "\\b(10|[0-9])\\s*(/|out of)\\s*10\\b",
-        response_text, ignore.case = TRUE, perl = TRUE
-      )
-      without_ranges <- gsub(
-        "\\(?\\b(10|[0-9])\\s*(-|to)\\s*(10|[0-9])\\b\\)?", " ",
-        response_text, ignore.case = TRUE
-      )
-      scalar_score <- grepl("\\b(10|[0-9])\\b", without_ranges, perl = TRUE)
-      if (!nzchar(trimws(response_text)) || !(fraction_score || scalar_score)) {
-        stop("Desire scoring returned no valid score from 0 to 10.",
-             call. = FALSE)
-      }
-
-      sc <- parse_score_0_10(response_text)
-      .fg_note_call(response_obj, score = as.numeric(sc))
-      return(as.numeric(sc))
+      .fg_note_call(reply$response, score = as.numeric(sc))
+      as.numeric(sc)
     },
 
     #' @description Answer a private question put by the researcher. The
-    #'   agent reads its persona, the standing rules, and the discussion so
-    #'   far, as for a turn, and the question as the closing instruction. The
-    #'   answer is returned, not logged, and is not added to `history`.
+    #'   agent reads its persona, standing rules, and discussion history. The
+    #'   question comes last. The method returns the answer without adding it
+    #'   to the discussion or the agent's `history`.
     #' @param question Character. The question.
     #' @param conversation_log List. The discussion so far, with speakers under
     #'   the labels this agent is to see.
@@ -504,7 +367,7 @@ FGAgent <- R6::R6Class("FGAgent",
     #' @param template Character. The instruction template; `{{probe_question}}`
     #'   is replaced by the question.
     #' @param max_tokens Integer or NULL. The budget; `NULL` uses the
-    #'   configuration's limit, or 300 when it sets none.
+    #'   configuration's limit if it has one.
     #' @param conversation_summary Character or NULL. A summary of earlier
     #'   discussion to add to the system message.
     #' @param call_params Optional named list of model parameters written over
@@ -512,23 +375,32 @@ FGAgent <- R6::R6Class("FGAgent",
     #' @param scale Optional two whole numbers, `c(lo, hi)`. When given, the
     #'   answer is read as one number on that scale, and an answer from which
     #'   none can be read is followed by one re-ask (see [fg_probe()]).
+    #' @param language Language of the answer, as for [fg_probe()].
     #' @param reask_template Character or NULL. The re-ask, with placeholders
     #'   `{{lo}}`, `{{hi}}`, and `{{probe_question}}`; `NULL` uses
     #'   `participant_probe_reask` of [get_default_prompt_templates()].
     #' @return A list with `answer` (the final answer, trimmed, or `NA` when
-    #'   the reply is empty after one retry with a larger budget), `raw_text`
+    #'   the reply is empty or cut off after any permitted retry), `raw_text`
     #'   (the reply as returned), `finish_reason`, `call_id` (the call's
-    #'   row in the session's call record, or `NA` outside a session),
-    #'   `value` (the number read from the answer on `scale`, or `NA`), and
+    #'   position in the session's call record, or `NA` outside a session),
+    #'   `value` (the number read from the answer on `scale`, or `NA`),
+    #'   `checks` (a note for an inapplicable language check), and
     #'   `attempts` (the number of calls made). After a re-ask that returned
     #'   text, `answer`, `raw_text`, `finish_reason`, and `call_id` describe
     #'   the re-ask.
     answer_probe = function(question, conversation_log, topic = NULL,
                             template = "{{probe_question}}", max_tokens = NULL,
                             conversation_summary = NULL, call_params = NULL,
-                            scale = NULL, reask_template = NULL) {
+                            scale = NULL, reask_template = NULL, language = "en") {
       if (is.null(self$config)) {
         stop("An explicit config is required to answer a probe.", call. = FALSE)
+      }
+      templates <- self$prompt_templates %||% get_default_prompt_templates()
+      if (!is.null(scale)) {
+        reask <- replace_placeholders(
+          reask_template %||% templates$participant_probe_reask,
+          list(lo = .fg_number_text(scale[[1]]), hi = .fg_number_text(scale[[2]]),
+               probe_question = question, topic = topic %||% ""))
       }
       instruction <- replace_placeholders(
         template, list(probe_question = question, topic = topic %||% ""))
@@ -539,61 +411,44 @@ FGAgent <- R6::R6Class("FGAgent",
         self$communication_style_instruction %||% "",
         if (!is.null(conversation_summary) && nzchar(conversation_summary) &&
             !identical(conversation_summary, "N/A"))
-          paste0("Summary of earlier discussion: ", conversation_summary),
-        .fg_standing_rules(self$is_moderator)
+          replace_placeholders(templates$earlier_summary, list(summary = conversation_summary)),
+        if (self$is_moderator) templates$moderator_rules else templates$participant_rules
       ), collapse = "\n\n")
       msgs <- .fg_build_agent_messages(transcript, .fg_agent_label(self), sys_text,
-                                       instruction = instruction, self_state = NULL)
-      config <- self$config
-      budget <- max_tokens %||% config$model_params$max_tokens %||% 300L
-      config$model_params$max_tokens <- budget
-      config <- .fg_with_params(config, call_params)
-
+                                       instruction = instruction, self_state = NULL, templates = templates)
+      config <- .fg_with_params(self$config, call_params, max_tokens)
       usage <- .fg_usage_recorder()
       on.exit(.fg_add_agent_usage(self, usage$value()), add = TRUE)
-      ask <- function(cfg, attempt, messages = msgs) {
-        response <- .fg_call_llm(
-          config = cfg, messages = messages, .runner = self$.runner,
-          .usage = usage$add, tries = 5, wait_seconds = 2, backoff_factor = 3,
-          .call = list(type = "probe", agent_id = self$id, attempt = attempt))
-        .fg_note_call(response, cleaned_text = trimws(.fg_response_text(response)))
-        response
-      }
-      attempts <- 1L
-      response <- ask(config, attempts)
-      answer <- trimws(.fg_response_text(response))
-      if (!nzchar(answer) || identical(.fg_response_finish(response), "length")) {
-        config$model_params$max_tokens <- max(4 * budget, 1024)
-        attempts <- 2L
-        response <- ask(config, attempts)
-        answer <- trimws(.fg_response_text(response))
-      }
+      reply <- .fg_reply(config, msgs, self$.runner, usage$add, "probe",
+                         templates$probe_retry, self$id)
+      attempts <- reply$attempt
       value <- NA_real_
-      if (!is.null(scale)) {
-        value <- .fg_parse_number(answer, scale[[1]], scale[[2]])
+      checks <- character()
+      if (!is.null(scale) && !is.na(reply$text)) {
+        read <- function(text) {
+          number <- .fg_parse_number(text, scale[[1]], scale[[2]], language)
+          checks <<- attr(number, "check") %||% checks
+          as.numeric(number)
+        }
+        value <- read(reply$text)
         if (is.na(value)) {
-          # One re-ask in the same private exchange, with the same budget as
-          # the last call; an empty reply to it is not retried.
-          reask <- replace_placeholders(
-            reask_template %||% get_default_prompt_templates()$participant_probe_reask,
-            list(lo = .fg_number_text(scale[[1]]), hi = .fg_number_text(scale[[2]]),
-                 probe_question = question, topic = topic %||% ""))
           follow_up <- LLMR::ensure_alternating_messages(c(
-            msgs,
-            if (nzchar(answer)) list(list(role = "assistant", content = answer)),
-            list(list(role = "user", content = reask))))
-          attempts <- attempts + 1L
-          second <- ask(config, attempts, follow_up)
-          again <- trimws(.fg_response_text(second))
-          if (nzchar(again)) {
-            response <- second
-            answer <- again
-            value <- .fg_parse_number(answer, scale[[1]], scale[[2]])
+            reply$messages, list(list(role = "assistant", content = reply$text),
+                                 list(role = "user", content = reask))))
+          second <- .fg_reply(reply$config, follow_up, self$.runner, usage$add, "probe",
+                              templates$probe_retry, self$id, attempt = attempts + 1L,
+                              allow_retry = FALSE)
+          attempts <- second$attempt
+          if (!is.na(second$text)) {
+            reply <- second
+            value <- read(reply$text)
           }
         }
       }
+      if (length(checks)) warning("Probe for ", self$id, ": ", checks, ".", call. = FALSE)
+      response <- reply$response
       handle <- attr(response, "focusgroup_call", exact = TRUE)
-      list(answer = if (nzchar(answer)) answer else NA_character_,
+      list(answer = reply$text, checks = checks,
            raw_text = .fg_raw_text(response),
            finish_reason = .fg_response_finish(response),
            call_id = as.integer(if (is.null(handle)) NA_integer_ else handle$index %||% NA_integer_),
@@ -601,46 +456,152 @@ FGAgent <- R6::R6Class("FGAgent",
     }
   ),
 
+  active = list(
+    #' @field persona_source How to render this agent for another session.
+    #'   A supplied description stays as written.
+    persona_source = function() {
+      d <- private$details
+      kind <- if (!identical(self$persona_description, private$rendered$description)) "direct" else
+        if (isTRUE(d$moderator_persona)) "moderator" else
+          if (!is.null(d$persona_fields)) "fields" else
+            if (!is.null(d$direct_persona_description)) "direct" else "attributes"
+      source <- list(kind = kind)
+      if (kind == "fields") source$style <- d$persona_fields$style
+      if (!is.null(d$communication_style)) source$communication_style <- d$communication_style
+      source
+    },
+    #' @field prompt_templates The session's wording. Only text the agent
+    #'   generated from its fields changes with the templates.
+    prompt_templates = function(value) {
+      if (missing(value)) return(private$templates)
+      if (identical(value, private$templates)) return(invisible(value))
+      before <- private$rendered
+      private$templates <- value
+      after <- private$construct_persona_elements(private$details, self$is_moderator)
+      private$rendered <- after
+      if (identical(self$persona_description, before$description)) {
+        self$persona_description <- after$description
+      }
+      if (identical(self$communication_style_instruction, before$style_instruction) ||
+          !nzchar(value$communication_style)) {
+        self$communication_style_instruction <- after$style_instruction
+      }
+      invisible(value)
+    }
+  ),
   private = list(
-    # Constructs persona description and communication style instruction
+    templates = NULL,
+    details = NULL,
+    rendered = NULL,
     construct_persona_elements = function(details, is_moderator_flag) {
+      templates <- private$templates %||% get_default_prompt_templates()
       desc_parts <- c()
       style_instr <- ""
 
-      if (!is.null(details$direct_persona_description) && nzchar(details$direct_persona_description)) {
+      if (isTRUE(details$moderator_persona)) {
+        desc_parts <- templates$moderator_persona
+      } else if (!is.null(details$persona_fields)) {
+        fields <- details$persona_fields
+        desc_parts <- generate_persona(fields$demographics, fields$survey_responses,
+                                       fields$style, templates)
+      } else if (!is.null(details$direct_persona_description) && nzchar(details$direct_persona_description)) {
         desc_parts <- c(desc_parts, details$direct_persona_description)
       } else {
         if (!is.null(details$demographics) && is.list(details$demographics) && length(details$demographics) > 0) {
-          desc_parts <- c(desc_parts, paste("Key characteristics:", format_demographics(details$demographics)))
+          desc_parts <- c(desc_parts, replace_placeholders(templates$persona_characteristics,
+            list(background = format_demographics(details$demographics, templates))))
         }
         if (!is.null(details$survey_responses) && is.list(details$survey_responses) && length(details$survey_responses) > 0) {
-          desc_parts <- c(desc_parts, format_survey_responses(details$survey_responses))
+          desc_parts <- c(desc_parts, format_survey_responses(details$survey_responses, templates))
         }
       }
 
       if (!is.null(details$communication_style) && nzchar(details$communication_style)) {
-        style_instr <- paste("Your communication style is:", details$communication_style,
-                             "Incorporate this style naturally into your responses.")
+        style_instr <- replace_placeholders(templates$communication_style,
+                                           list(style = details$communication_style))
       }
 
       final_description <- paste(desc_parts, collapse = "\n\n")
 
       if (is_moderator_flag) {
         if (nchar(trimws(final_description)) == 0) { # No specific details for moderator
-          final_description <- "Role: Experienced Focus Group Moderator. Objective: To facilitate a productive discussion, ensuring all participants can voice opinions. Skilled in asking probing questions, keeping conversation on track, and managing group dynamics. Aims for a comfortable, open environment. You are neutral and do not express personal opinions on the topic."
+          final_description <- templates$moderator_role
         }
-        if (nchar(trimws(style_instr)) == 0) {
-          style_instr <- "Your communication style is: Professional, clear, encouraging, and neutral."
-        }
-      } else { # Participant
-         if (nchar(trimws(final_description)) == 0) {
-            final_description <- "A thoughtful participant with general interest in the topic." # Generic fallback
-         }
-         if (nchar(trimws(style_instr)) == 0) {
-            style_instr <- "Communicate naturally and clearly." # Generic fallback
-         }
+        if (!nzchar(trimws(style_instr))) style_instr <- templates$moderator_style
+      } else {
+        if (!nzchar(trimws(final_description))) final_description <- templates$participant_persona
+        if (!nzchar(trimws(style_instr))) style_instr <- templates$participant_style
       }
       return(list(description = trimws(final_description), style_instruction = trimws(style_instr)))
     }
   )
 )
+
+# A saved R6 agent can carry its own implementation of generation. For
+# standard agents without template support, copy the persona into a fresh
+# instance. Subclasses retain their own methods.
+.fg_copy_agent <- function(agent, report = NULL) {
+  if (!inherits(agent, "R6")) return(agent)
+  if (!identical(class(agent), c("FGAgent", "R6")) || "prompt_templates" %in% names(agent)) {
+    return(agent$clone(deep = TRUE))
+  }
+  if (is.data.frame(report)) report <- report[report$agent_id == agent$id, , drop = FALSE]
+  details <- .fg_persona_details(agent$persona_description, agent$demographics,
+                                 agent$survey_responses, agent$is_moderator, report = report)
+  out <- FGAgent$new(agent$id, details,
+                     config = agent$config, is_moderator = isTRUE(agent$is_moderator),
+                     .runner = agent$.runner)
+  fields <- c("persona_description", "communication_style_instruction", "role",
+              "demographics", "survey_responses", "history", "handle")
+  for (field in intersect(fields, names(agent))) out[[field]] <- agent[[field]]
+  out
+}
+
+# Recover the source fields of a rendered persona. For records without a
+# source marker, require an exact match to a complete built-in rendering.
+# A phrase within a supplied description is never removed.
+.fg_persona_details <- function(persona, demographics, survey, moderator,
+                                source = NULL, report = NULL) {
+  details <- list(demographics = demographics, survey_responses = survey,
+                  communication_style = source$communication_style)
+  kind <- source$kind
+  if (is.null(kind) && isTRUE(moderator) &&
+      identical(persona, get_default_prompt_templates()$moderator_persona)) kind <- "moderator"
+  if (identical(kind, "moderator")) {
+    details$moderator_persona <- TRUE
+  } else if (!identical(kind, "attributes")) {
+    details$direct_persona_description <- persona
+    if (identical(kind, "fields") || (is.null(kind) && !isTRUE(moderator))) {
+      if (is.data.frame(report)) {
+        shown <- report[report$status != "dropped", , drop = FALSE]
+        fields <- function(type) {
+          rows <- shown[shown$kind == type, , drop = FALSE]
+          stats::setNames(as.list(rows$text), rows$question)
+        }
+        demo <- fields("demographic")
+        answers <- fields("item")
+      } else {
+        demo <- .fg_without_identifiers(demographics)
+        answers <- .fg_without_identifiers(survey)
+      }
+      # A file without a report may include missing-data labels that
+      # were kept in the data but left out of the description.
+      for (style in source$style %||% c("labeled", "paragraph")) {
+        if (identical(kind, "fields") || identical(persona, generate_persona(demo, answers, style))) {
+          details$persona_fields <- list(demographics = demo, survey_responses = answers, style = style)
+          break
+        }
+        if (!is.data.frame(report)) {
+          keep <- function(v) !isTRUE(.fg_missing_text(v, fg_default_na_strings()))
+          screened <- Filter(keep, demo)
+          items <- Filter(keep, answers)
+          if (identical(persona, generate_persona(screened, items, style))) {
+            details$persona_fields <- list(demographics = screened, survey_responses = items, style = style)
+            break
+          }
+        }
+      }
+    }
+  }
+  details
+}

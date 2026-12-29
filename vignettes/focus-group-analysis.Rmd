@@ -16,164 +16,14 @@ knitr::opts_chunk$set(
 library(FocusGroup)
 ```
 
-# Analyze simulated and imported transcripts
+## Import a transcript
 
-How much did each speaker contribute? Which terms and topics distinguished
-their turns? How did moderator questions organize the discussion, and where do
-readability, recurring themes, or participation patterns differ? FocusGroup
-addresses these questions for simulated sessions and imported transcripts.
+A transcript needs one row per turn. Name the moderator explicitly if
+the label is ambiguous. Without a moderator flag, FocusGroup recognizes
+"mod", "moderator", "facilitator" and "interviewer" as whole labels,
+ignoring case and surrounding spaces.
 
-Descriptive analysis runs offline. Thematic analysis and model summaries are
-separate, opt-in model tasks. A live session or requested model analysis uses LLMR, requires a provider key in its usual environment variable, and receives an explicit model configuration. To set up a key, follow [Set up a model](https://asanaei.github.io/LLMR/articles/setup.html).
-
-## Run a focus group
-
-```{r create_fg, eval = FALSE}
-config <- LLMR::llm_config(
-  provider = "openai",
-  model = "gpt-4o-mini",
-  temperature = 0.7
-)
-
-result <- run_focus_group(
-  topic = "Impact of Social Media on Mental Health",
-  n_participants = 5,
-  guide = c(
-    Opening = 1,
-    Icebreaker = 1,
-    Engagement = 2,
-    Exploration = 3,
-    Closing = 1
-  ),
-  flow = "desire_based",
-  config = config,
-  seed = 110,
-  message_mode = "roleflip"
-)
-
-print(result)
-print(result$focus_group)
-```
-
-The returned `focus_group_result` has six returned components:
-`focus_group`, `transcript`, `summary`, `participants`, `usage`, and
-`metadata`.
-
-```{r view_transcript, eval = FALSE}
-head(result$transcript)
-result$participants
-result$usage
-```
-
-Each transcript row has a unique `message_id`. `round` identifies the moderator
-cycle, so a moderator question and its participant responses share a round.
-`phase` retains the guide phase. Generated rows also carry provider response
-metadata and token counts; a count the provider did not report is `NA`.
-
-## Run descriptive analysis offline
-
-`analyze_focus_group()` runs descriptive analyses without a model unless the
-caller opts in by supplying `config`.
-
-```{r offline_analysis, eval = FALSE}
-analysis <- analyze_focus_group(
-  result,
-  num_topics = 4,
-  include_plots = TRUE
-)
-
-print(analysis)
-analysis$basic_stats
-analysis$tfidf
-analysis$readability
-analysis$issues
-```
-
-The `focus_group_analysis` returned components are `basic_stats`, `topics`,
-`tfidf`, `readability`, `themes`, `model_summary`, `plots`, and `issues`. A
-component that cannot be computed is an empty component with consistent
-columns where it is tabular. For example, `plots` is an empty list if ggplot2
-is unavailable. `issues` identifies an optional analysis that could not run
-and gives its reason.
-
-Individual descriptive analyses remain available as methods on the underlying
-`FocusGroup` object:
-
-```{r individual_analysis, eval = FALSE}
-readability <- result$focus_group$analyze_readability()
-participation <- result$focus_group$analyze_participation_balance()
-questions <- result$focus_group$analyze_question_patterns()
-
-readability
-participation$participation_stats
-questions$question_patterns
-```
-
-## Opt in to model analysis
-
-Thematic analysis and model summaries run only when an explicit `config` is
-passed to `analyze_focus_group()`.
-
-```{r model_analysis, eval = FALSE}
-model_analysis <- analyze_focus_group(
-  result,
-  num_topics = 4,
-  config = config
-)
-
-cat(model_analysis$themes)
-cat(model_analysis$model_summary)
-```
-
-If a requested model analysis fails, the provider condition is raised. The
-failure is not converted to a missing field or omitted from the result.
-
-## Import and analyze an existing transcript
-
-Importing a transcript creates no model output. Pass `moderator_id` when the
-moderator is known. If it is omitted, a speaker named exactly `mod`,
-`moderator`, `facilitator`, or `interviewer` (in any case) is the moderator.
-
-```{r import, eval = FALSE}
-transcript <- data.frame(
-  speaker = c("Facilitator", "Ana", "Ben", "Ana"),
-  text = c(
-    "What should change about the library hours?",
-    "Evening hours help working parents.",
-    "Morning crowding has become difficult.",
-    "Both schedules need enough staff."
-  )
-)
-
-imported <- focus_group_from_transcript(
-  transcript,
-  topic = "Library hours",
-  moderator_id = "Facilitator"
-)
-
-imported_analysis <- analyze_focus_group(imported, include_plots = FALSE)
-print(imported_analysis)
-```
-
-## Summarize a discussion
-
-`summarize_focus_group()` summarizes a session, a set of arms, or an
-imported transcript by participant, guide item, disagreement, trajectory,
-turn, or the whole session, at one or more of three lengths: `"headline"`,
-`"brief"`, and `"detailed"`. The model returns claims as JSON. Each claim
-gives its status (`"stated"`, `"implied"`, `"contradictory"`, or
-`"not_stated"`), the ids of the messages it rests on, and any words it
-quotes. Every claim is checked against the transcript before prose is
-rendered from it: the cited messages must exist and be by the speakers the
-claim names, each quote must appear in the message it cites, and a claim for
-the whole group must cite every participant who spoke.
-
-The chunks below run offline. The scripted runner stands in for the model:
-it reads the transcript from the prompt and answers with one claim per
-participant, quoting the first five words of that participant's first
-message. A live call passes `config` and no runner.
-
-```{r summarize}
+```{r import}
 transcript <- data.frame(
   speaker = c("Facilitator", "Ana", "Ben", "Ana", "Facilitator", "Ben"),
   text = c(
@@ -191,6 +41,55 @@ imported <- focus_group_from_transcript(
   moderator_id = "Facilitator"
 )
 
+imported
+```
+
+Each moderator question starts an item here. A link of `"sequence"`
+means only that one message follows another. A recorded simulation
+can also show which moderator line gave a participant the floor.
+
+```{r turns}
+turns <- fg_turns(imported)
+turns[, c("message_id", "item", "speaker_id", "handle", "words", "link")]
+```
+
+## Compare speakers
+
+`analyze_focus_group()` accepts the imported object or a result from
+`run_focus_group()`. It leaves out the moderator by default. Use
+`speakers = "all"` to include the moderator. The original log stays intact.
+
+```{r offline_analysis}
+analysis <- analyze_focus_group(imported, num_topics = 2, include_plots = FALSE)
+analysis
+analysis$basic_stats$speaker_stats
+head(analysis$tfidf)
+analysis$readability
+analysis$issues
+```
+
+The topic model needs at least two messages of 20 words or more.
+These short replies leave `topics` empty. The `issues` table also
+records warnings and missing packages. For other languages, set
+`language` to the language code. The function skips the English
+word lists and readability formula and explains why in `issues`.
+
+The object's own methods include the moderator by default.
+Question counts measure messages that contain a question mark.
+
+```{r individual_analysis}
+imported$analyze_participation_balance()$participation_stats
+imported$analyze_question_patterns()$question_patterns
+```
+
+## Check a summary against the transcript
+
+`summarize_focus_group()` asks for claims with citations. By default
+it asks once per participant who spoke, for a brief summary. You can
+request several lengths in the same call. This offline example quotes
+the first five words of each participant's first message.
+
+```{r summarize}
 scripted <- function(experiments, ...) {
   prompt <- experiments$messages[[1]][[1]]$content
   unit <- sub(".*one participant, (P[0-9]+)\\..*", "\\1", prompt)
@@ -207,11 +106,12 @@ scripted <- function(experiments, ...) {
   )
   reply <- list(claims = list(claim),
                 levels = list(headline = list(1), brief = list(1)))
+  experiments$finish_reason <- "stop"
   experiments$response_text <- as.character(jsonlite::toJSON(reply, auto_unbox = TRUE))
   experiments
 }
 
-summary_config <- LLMR::llm_config("openai", "gpt-4o-mini")
+summary_config <- LLMR::llm_config("openai", "gpt-5.4-nano")
 by_person <- summarize_focus_group(
   imported, summary_config,
   compression = c("headline", "brief"),
@@ -220,10 +120,10 @@ by_person <- summarize_focus_group(
 by_person
 ```
 
-The summarizing model labels the speakers by their handles: Ana and Ben are
-labeled P1 and P2, and the facilitator Moderator. Names inside the messages
-reach it as written, as the speakers said them. The researcher's columns keep
-the names, and each quote is cut from the message as recorded.
+FocusGroup labels Ana and Ben as P1 and P2 for the summary. Names
+inside the messages remain visible. The summary omits personas and
+the roster message. Private answers enter only if you set
+`include_probes = TRUE`.
 
 ```{r summarize_records}
 by_person$metadata$handles
@@ -231,10 +131,15 @@ by_person$claims[, c("unit", "status", "text")]
 by_person$quotes[, c("unit", "message_id", "speaker_id", "verbatim", "start", "end")]
 ```
 
-A quote passes when it occurs in the cited message once case, whitespace, and
-quotation marks are set aside; `verbatim`, `start`, and `end` give it as it
-stands in the source. A reply that fails a check is sent back once, with each
-failure stated. Here the first reply about P2 misquotes the message:
+The quote table gives the source wording and character positions.
+A quote needs at least three words from the cited speaker. The check
+allows differences in case and spacing. It also normalizes quotation
+marks. Check the meaning yourself. A claim can cite the right speaker
+and still misinterpret the words.
+
+A misquote triggers one request for a correction. Here the second
+call inserts "quite" into Ben's reply. The third call gets the
+correction request.
 
 ```{r summarize_reask}
 calls <- 0L
@@ -256,46 +161,50 @@ reasked$calls[, c("call_id", "unit", "attempt")]
 cat(reasked$calls$messages[[3]][[3]]$content)
 ```
 
-When the second reply fails as well, the run stops with an error of class
-`focusgroup_summary_check_failure`; its `partial` field holds the units
-completed before it, and its `checks` and `replies` fields show what failed.
-With `on_fail = "drop"` the failing claims move to `rejected` instead, except
-claims of a disagreement, of a position held by one participant alone, or of
-a change, which still stop the run.
+If the correction fails, `focusgroup_summary_check_failure` carries
+`checks` and `replies` for that unit and a `partial` result.
+`on_fail = "drop"` moves failed claims to `rejected` when enough
+evidence remains. The function still stops if the whole reply fails
+or dropping a claim would hide disagreement, a minority view or a
+change of position. A check that could not run has `passed = NA`.
 
-`by = "item"` sends one guide item at a time, which also keeps a long session
-within the prompt window. `by = "turn"` gives the gist of every message.
-`by = "trajectory"` follows the discussion through stages fixed in advance:
-thirds of the participant turns for the headline, one stage per guide item
-for the longer lengths. `by = "disagreements"` lists each disagreement, and
-each position held by one participant alone, with how it ended. Private probe
-answers reach the model only with `include_probes = TRUE`.
+## Use a model
+
+[Set up a model](https://asanaei.github.io/LLMR/articles/setup.html)
+before running these calls. Only send transcripts you can share with
+the provider. Passing `config` to `analyze_focus_group()` requests
+themes and a prose summary. A provider error stops the call.
+
+```{r model_analysis, eval = FALSE}
+model_analysis <- analyze_focus_group(imported, config = summary_config)
+cat(model_analysis$themes)
+cat(model_analysis$model_summary)
+```
+
+For citations by question, use `by = "item"`. Each request covers
+one item with participant replies. Even one item can exceed
+`context_limit`. A claim about the whole group must cite every
+participant who spoke on each item it cites when the English wording
+check detects that claim.
 
 ```{r summarize_live, eval = FALSE}
 by_item <- summarize_focus_group(
-  result, config,
-  by = "item",
+  imported, summary_config, by = "item",
   compression = c("headline", "detailed")
 )
 by_item$summaries
 ```
 
-`fg_turns()` gives the turn table the summaries read, with no model call:
-each message's guide item, handle, and length, and how the speaker came to
-have the floor. An imported transcript has no routing record, so every link
-is `"sequence"`.
-
-```{r turns}
-fg_turns(imported)[, c("message_id", "item", "speaker_id", "handle", "words", "link")]
-```
+Use `by = "turn"` for individual messages or `"session"` for an
+overview. Use `"disagreements"` to examine opposing positions and
+how disputes ended. With `"trajectory"`, the headline follows thirds
+of participant turns and longer summaries follow discussion items.
 
 ## Replay a session
 
-`fg_player()` writes a session to a self-contained HTML file that steps
-through it message by message, built from the records the session saved and
-without any model call. The package includes a synthetic session made with a
-scripted runner, which the chunk below replays; `open = FALSE` keeps the
-browser closed while the vignette is built.
+The bundled example has records of speaker selection. A transcript
+alone lacks those records. The replay includes private answers, so
+check the file before sharing it.
 
 ```{r player}
 session <- readRDS(system.file("extdata", "player-session.rds",
@@ -305,51 +214,8 @@ file.exists(page)
 table(session$routing$rule)
 ```
 
-Each speaker selection in `session$routing` appears as a panel before the
-turn it chose. Under desire-based selection the panel shows the score of
-every participant asked, marks the previous speaker as not asked, and states
-whether a tie was drawn at random; a call-on or a participant addressed by
-the moderator is marked as such. For a printable page, use `mode = "static"`;
-for a study with arms, pass the result of `run_focus_group_arms()` to write
-one file per arm.
-
-## Construct the objects directly
-
-The R6 interface exposes the parts assembled by `run_focus_group()`.
-
-```{r direct, eval = FALSE}
-agents <- create_agents(
-  n_participants = 3,
-  demographics = data.frame(
-    age = c(25, 35, 45),
-    gender = c("male", "female", "non-binary"),
-    education = c("high school", "bachelor's", "master's"),
-    stringsAsFactors = FALSE
-  ),
-  config = config
-)
-
-flow <- create_conversation_flow(
-  mode = "desire_based",
-  agents = agents,
-  moderator_id = "MOD"
-)
-
-fg <- FocusGroup$new(
-  topic = "Impact of Social Media on Mental Health",
-  purpose = "Explore perspectives and experiences related to social media.",
-  agents = agents,
-  moderator_id = "MOD",
-  turn_taking_flow = flow,
-  admin_config = config
-)
-```
-
-Built-in flows are available only through `create_conversation_flow()`.
-`ConversationFlow` is the base class for custom turn-taking rules.
-
-## Interpretation
-
-A generated transcript is evidence about the specified simulation, not about a
-population. Analysis should retain the guide, participant records, model
-configuration, and message construction recorded with the result.
+Open the HTML file in a browser to step through the discussion.
+The panels show desire scores and identify turns the moderator
+assigned. Ordinary round-robin turns have no panel. Use
+`mode = "static"` for a printable page. With several arms,
+`fg_player()` writes one file per arm per group.

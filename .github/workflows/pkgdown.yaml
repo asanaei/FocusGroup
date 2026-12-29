@@ -25,8 +25,9 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::pkgdown, local::.
+          extra-packages: any::pkgdown, local::., github::asanaei/LLMR
           dependencies: '"hard"'
+          cache-version: website
           needs: website
       - name: Build pkgdown site
         run: Rscript -e 'pkgdown::build_favicons(overwrite=TRUE); pkgdown::build_site()'

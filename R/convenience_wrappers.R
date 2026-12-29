@@ -1,79 +1,25 @@
 #' 
 NULL
 
-# Default moderator scripts used when guide supplies numeric counts.
-# Each public default count fits within its phase bank, so the standard session
-# does not repeat a question.
-.fg_phase_script_banks <- function(topic) {
-  list(
-    Opening = c(
-      paste0("Welcome the participants, state the purpose of the discussion on ",
-             topic, ", and explain the ground rules."),
-      paste0("Explain how the discussion of ", topic,
-             " will proceed, affirm the moderator's neutrality, and state that respectful disagreement is welcome.")
-    ),
-    Icebreaker = c(
-      paste0("What first comes to mind when you think about ", topic, "?"),
-      paste0("What recent experience has shaped your first impression of ", topic, "?"),
-      paste0("How would you describe your connection to ", topic, " to someone new to it?")
-    ),
-    Engagement = c(
-      paste0("Where does ", topic, " enter your daily life or work?"),
-      paste0("Which part of ", topic, " matters most to you at present?"),
-      paste0("What has changed most in your experience of ", topic, "?"),
-      paste0("Who benefits most from current approaches to ", topic, "?"),
-      paste0("Who bears the greatest costs associated with ", topic, "?"),
-      paste0("What practical obstacle shapes how people respond to ", topic, "?"),
-      paste0("Where do your own experiences differ from common accounts of ", topic, "?"),
-      paste0("What aspect of ", topic, " deserves more public attention?")
-    ),
-    Exploration = c(
-      paste0("What tensions or trade-offs are central to ", topic, "?"),
-      paste0("Where does the group appear to agree about ", topic, "?"),
-      paste0("Where do the sharpest differences about ", topic, " remain?"),
-      paste0("What evidence would change your view of ", topic, "?"),
-      paste0("Which proposed response to ", topic, " seems most credible, and why?"),
-      paste0("What unintended consequence should be considered in decisions about ", topic, "?"),
-      paste0("How do institutions shape people's options concerning ", topic, "?"),
-      paste0("What important perspective on ", topic, " has not yet been heard?"),
-      paste0("What would a fair outcome concerning ", topic, " look like?"),
-      paste0("What question about ", topic, " should future research examine?")
-    ),
-    Closing = c(
-      paste0("Summarize the central areas of agreement and disagreement about ",
-             topic, " without adding a judgment."),
-      "Thank the participants, state that the discussion is complete, and close the session."
-    )
-  )
-}
-
-.fg_extend_script_bank <- function(bank, n, phase, topic) {
-  if (n == 0L) return(character(0))
+# Fill the bank for a numeric phase. The last closing line ends the session.
+.fg_extend_script_bank <- function(templates, n, phase, topic) {
+  if (!n) return(character())
+  prefix <- paste0("phase_", tolower(phase), "_")
+  bank <- templates[startsWith(names(templates), prefix)]
+  last <- NULL
+  extra <- templates$extra_question
   if (phase == "Closing") {
-    final_close <- bank[[length(bank)]]
-    if (n == 1L) return(final_close)
-    pre_close <- bank[-length(bank)]
-    if ((n - 1L) > length(pre_close)) {
-      extra <- vapply(seq.int(length(pre_close) + 1L, n - 1L), function(i) {
-        paste0("Synthesize one additional unresolved point about ", topic,
-               " that has not appeared in the preceding closing remarks (point ",
-               i, ").")
-      }, character(1))
-      pre_close <- c(pre_close, extra)
-    }
-    return(c(pre_close[seq_len(n - 1L)], final_close))
+    last <- bank[[length(bank)]]
+    bank <- bank[-length(bank)]
+    n <- n - 1L
+    extra <- templates$extra_closing
+  } else if (phase == "Opening") {
+    extra <- templates$extra_opening
   }
-  if (n <= length(bank)) return(bank[seq_len(n)])
-  extra <- vapply(seq.int(length(bank) + 1L, n), function(i) {
-    if (phase %in% c("Opening", "Closing")) {
-      paste0("Add a distinct ", tolower(phase), " instruction for moderator turn ", i,
-             " concerning ", topic, ".")
-    } else {
-      paste0("What additional ", tolower(phase), " perspective on ", topic,
-             " has not yet been discussed? Focus on prompt ", i, ".")
-    }
+  lines <- c(utils::head(bank, n), rep(list(extra), max(n - length(bank), 0L)), last)
+  vapply(seq_along(lines), function(i) {
+    replace_placeholders(lines[[i]], list(topic = topic, phase = tolower(phase), index = i))
   }, character(1))
-  c(bank, extra)
 }
 
 # Validate a guide's phase names, order, and values, and return the number of
@@ -136,7 +82,7 @@ NULL
 # Convert numeric phase counts or user-supplied phase scripts to the structure
 # consumed by FocusGroup. Numeric values select distinct defaults; character
 # vectors supply the exact ordered moderator questions or instructions.
-.fg_build_question_script <- function(guide, topic) {
+.fg_build_question_script <- function(guide, topic, templates = get_default_prompt_templates()) {
   if (is.null(guide)) return(list())
   counts <- .fg_guide_counts(guide)
   canonical <- names(counts)
@@ -154,7 +100,6 @@ NULL
     Exploration = "exploration_question",
     Closing = "closing"
   )
-  banks <- .fg_phase_script_banks(topic)
   out <- list()
 
   for (i in seq_along(guide)) {
@@ -163,7 +108,7 @@ NULL
     scripts <- if (is.character(value)) {
       unname(value)
     } else {
-      .fg_extend_script_bank(banks[[phase]], as.integer(value), phase, topic)
+      .fg_extend_script_bank(templates, as.integer(value), phase, topic)
     }
     if (length(scripts)) {
       out <- c(out, lapply(scripts, function(script) {
@@ -181,86 +126,114 @@ NULL
 
 #' Run a Focus Group Simulation
 #'
-#' Constructs the agents, moderator guide, and turn-taking flow, then runs one
-#' focus group session. `config` has no default; every agent and group-level
-#' call uses the one supplied. Before a live run, the function estimates the
-#' number of generated model outputs and applies the `max_calls` limit unless
-#' `confirm` is `TRUE`.
+#' Use a simulated group to pilot a guide or compare how a model responds
+#' to different wording. The replies cannot tell you what the survey
+#' respondents would say or how common a view is in a population. Compare
+#' conditions across groups. Each participant can respond to earlier messages
+#' from the same group.
+#'
+#' Choose [run_focus_group_arms()] to compare continuations of the same
+#' discussion. Use `LLMRagent::focus_group()` for a discussion among
+#' existing LLMRagent agents. Use this function for a phased guide and
+#' a record of how each speaker was chosen.
 #'
 #' @param topic Character. Focus group topic.
-#' @param config An explicit `LLMR::llm_config` used by all agents and group-level
-#'   model tasks.
-#' @param n_participants Integer. Number of participants, excluding the moderator.
-#' @param guide A named numeric vector or named list. The names are phases,
-#'   among `"Opening"`, `"Icebreaker"`, `"Engagement"`, `"Exploration"`, and
-#'   `"Closing"`, each at most once and in that order. Numeric values select that
-#'   many moderator instructions from the phase banks. Character vectors supply
-#'   the ordered instructions directly. The default is a compact session (one
-#'   opening, one icebreaker, two engagement and three exploration questions,
-#'   one closing); with the default flow, participants, response limit, and
-#'   call-ons it plans at most 111 model outputs, inside the default
-#'   `max_calls` of 120. Larger guides multiply quickly: each question round
-#'   costs one output per response plus, under `"desire_based"`, one scoring
-#'   output per participant. `NULL` runs a minimal script: an opening, one
-#'   open discussion of `topic`, and a closing.
+#' @param config An `LLMR::llm_config` for group tasks and agents without
+#'   their own configuration. A prepared roster supplies the moderator's
+#'   configuration if you omit this argument.
+#' @param agents A named roster from [create_agents()], [create_agents_from_data()]
+#'   or [create_agents_from_survey()], with one moderator. The session uses
+#'   copies and keeps each model. A supplied `.runner` applies to all copies.
+#'   Omit `demographics` and `survey_responses` with a roster.
+#' @param prompt_templates The default assumes that participants tend to
+#'   agree too readily. It encourages dissent and asks speakers who agree
+#'   to add a point. This can increase disagreement. Use `"plain"` to let
+#'   the persona and question guide the reply without cues about style
+#'   or agreement. Both sets ask for two to five sentences. Supply a named
+#'   list to replace entries in [get_default_prompt_templates()].
+#' @param context_limit The estimated number of tokens of conversation history
+#'   to keep. The estimate counts four characters per token and runs low for
+#'   non-Latin scripts. The latest message always stays in the history.
+#' @param n_participants Number of participants, excluding the moderator.
+#'   A prepared roster determines this count.
+#' @param guide Supply phase counts in a named numeric vector or use a
+#'   named list to mix counts with lines of text. Use each phase at most
+#'   once, in the order `Opening`, `Icebreaker`, `Engagement`,
+#'   `Exploration`, `Closing`. Only the middle three phases invite
+#'   participant replies. A count selects lines for that phase from the
+#'   `phase_` entries in [get_default_prompt_templates()]. The `extra_`
+#'   entries supply any additional lines. A character vector gives one line
+#'   per moderator turn. The default counts are
+#'   1, 1, 2, 3 and 1. Use `NULL` for an opening, a discussion of
+#'   `topic` and a closing.
 #' @param demographics Optional participant demographics, one row per
-#'   participant. With this, `survey_responses`, and personas all absent, the
-#'   participants are drawn from the bundled ANES 2024 records.
+#'   participant. If you omit `agents`, `demographics` and `survey_responses`,
+#'   the participants come from the 2024 American National Election Studies,
+#'   a United States survey. The bundled 100 respondents were selected for
+#'   diversity. Their demographics alone enter the default personas.
+#'   This selection does not represent population proportions.
 #' @param survey_responses Optional participant survey answers, one row per
 #'   participant.
-#' @param flow Character. One of `"round_robin"`, `"probabilistic"`, or
-#'   `"desire_based"`.
+#' @param flow The default `"desire_based"` asks eligible participants
+#'   to score their wish to speak. The highest score is selected, with random
+#'   tie breaks. Use `"round_robin"` for a fixed rotation or
+#'   `"probabilistic"` for a weighted draw. Neither needs scoring calls.
 #' @param seed Optional whole number (a fraction such as 1.7 is an error)
-#'   governing in-package sampling: the respondents
-#'   drawn from the bundled records and the random choices of the turn-taking
-#'   flow, such as the speaker draws of `"probabilistic"` and the tie-breaks of
-#'   `"desire_based"`. The random waits of a provider's retries do not draw
-#'   from this stream. The caller's random-number state is restored when the
-#'   function returns. The option `focusgroup.seed`, when set, fixes the
-#'   respondent draw instead.
-#' @param message_mode Character. `"roleflip"` or `"flat"`.
+#'   controlling sampling within the package, including the respondents drawn
+#'   from the bundled records and turn-taking choices such as speaker draws in
+#'   `"probabilistic"` and tie-breaks in `"desire_based"`. The random waits
+#'   of a provider's retries do not draw from this stream. The caller's
+#'   random-number state is restored when the function returns. The option
+#'   `focusgroup.seed`, when set, takes precedence over `seed` for the
+#'   draw from the bundled survey records. `seed` still governs speaker
+#'   draws and tie breaks.
+#' @param message_mode In `"roleflip"` mode participants see their own
+#'   turns as assistant messages. In `"flat"` mode they see a labeled
+#'   transcript in one user message.
 #' @param verbose Logical. Print session progress.
-#' @param max_participant_responses Optional integer maximum number of participant
-#'   responses per moderator question. `NULL`, the default, uses the option
-#'   `focusgroup.max_participant_responses`, which is 2 unless you set it.
-#' @param max_calls Integer. Maximum estimated live model outputs allowed without
-#'   confirmation; a finite whole number.
+#' @param max_participant_responses Optional integer maximum number of
+#'   participant replies per discussion item. Replies to call-ons are extra.
+#'   `NULL`, the default, uses the option `focusgroup.max_participant_responses`,
+#'   which is 2 unless you set it.
+#' @param max_calls Integer. Maximum estimated live model outputs allowed
+#'   without confirmation; a finite whole number.
 #' @param confirm Logical. Permit a live run whose estimate exceeds `max_calls`.
 #' @param max_tokens_config Optional named list of token limits by call type,
 #'   as for `FocusGroup$new()`: `utterance`, `moderator`, `desire`,
-#'   `desire_retry`, `summary`, and `interim_summary`. A model that reasons
-#'   before it answers needs `desire` and `desire_retry` large enough to hold
-#'   its reasoning and the score.
+#'   `desire_retry`, `summary`, `interim_summary`, and `probe`. The model
+#'   configuration takes precedence. FocusGroup adds no limit by default.
+#'   An empty or cut-off reply gets one retry with a larger limit only
+#'   when a limit was set. The retry leaves the configuration unchanged.
 #' @param reasoning_effort Optional reasoning-effort setting passed to the
 #'   provider: one string, such as `"low"`, for every call, or a named vector
 #'   by call type (`"moderator"`, `"participant"`, `"desire"`, `"summary"`,
-#'   `"probe"`). It is written over the `reasoning_effort` of `config` for
-#'   those calls; `NULL` leaves `config` as it is. LLMR forwards it on
-#'   OpenAI-compatible providers.
+#'   `"probe"`). It overrides the `reasoning_effort` of `config` for those
+#'   calls; `NULL` leaves `config` as it is. LLMR adapts the setting to the
+#'   model. Check `attr(result$calls, "response")` for adjustments.
 #' @param on_desire_failure Character. Under `"desire_based"`, what happens
-#'   when a participant's desire score cannot be obtained after its retry.
-#'   `"error"` (the default) stops the session with an error of class
-#'   `focusgroup_desire_failure`, returned as a partial session as described
-#'   in Details. `"random"` chooses the speaker among the participants with
-#'   valid scores by the usual rule, and uniformly among the eligible
-#'   participants only when none has a valid score; the failure is recorded
-#'   in the selected message's `metadata$desire_scoring_failure`.
+#'   when a participant's desire score cannot be obtained.
+#'   `"error"` stops the run. The error carries a partial result and
+#'   a `focusgroup_desire_failure` parent. The default,
+#'   `"random"`, applies the usual rule to participants with valid scores.
+#'   If every score fails, it draws a speaker uniformly from the eligible
+#'   participants. The session warns once and records failures in the
+#'   selected message's `metadata$desire_scoring_failure`.
 #' @param injections Optional [fg_injection()] or list of injections, each
-#'   placed into the session at its point. To compare sessions that share
+#'   placed in the session at its point. To compare sessions that share
 #'   everything before an injection, use [run_focus_group_arms()].
 #' @param probes Optional [fg_probe()] or list of probes, private questions
 #'   asked of each participant at stated points. The answers are returned in
 #'   `probes` and never enter the discussion.
 #' @param moderator_verbatim `FALSE` (the default) has the moderator's model
 #'   render each guide item as a line of its own. `TRUE` delivers every guide
-#'   item exactly as written, with no model call, and a vector of item
-#'   numbers delivers those items so. A verbatim message carries
-#'   `metadata$verbatim = TRUE`. The opening and closing instructions of the
-#'   numeric phase banks are instructions to the moderator, so verbatim
-#'   delivery suits a guide written as the lines to be said.
-#' @param call_on_silent Where the moderator calls on the participants who
-#'   have not spoken since the previous such point, as described in Details:
-#'   any of `"opening"`, `"midpoint"`, and `"end"` (the default is all
+#'   item exactly as written, with no model call. A vector of item numbers
+#'   delivers those items exactly as written. A verbatim message carries
+#'   `metadata$verbatim = TRUE`. A count in `Opening` or `Closing` selects
+#'   instructions for the moderator from [get_default_prompt_templates()].
+#'   Supply the moderator's exact words as guide text for verbatim delivery.
+#' @param call_on_silent Where the moderator calls on participants who
+#'   have not spoken since the previous call-on point, as described in Details.
+#'   Choose any of `"opening"`, `"midpoint"`, and `"end"` (the default is all
 #'   three), guide item numbers, or `"none"` (or `FALSE`) for no call-ons.
 #' @param call_on_text The call-on line. It must contain `{participant}`,
 #'   which is replaced by the participant's handle; `NULL` uses
@@ -271,8 +244,8 @@ NULL
 #'   agent IDs, or a character vector of handles named by agent ID, as for
 #'   `FocusGroup$new()`.
 #' @param final_summary Logical. `TRUE` (the default) ends the session with a
-#'   model-written summary; `FALSE` makes no summary call and leaves
-#'   `summary` empty.
+#'   model-written summary; `FALSE` skips the final call and leaves
+#'   `summary` empty. Long discussions can still need interim summaries.
 #' @param .runner Optional function used instead of live model calls. It
 #'   receives a data frame with `config` and `messages` list-columns and returns
 #'   those rows with at least `response_text`. Token columns such as
@@ -280,84 +253,88 @@ NULL
 #'   absent, usage is unknown.
 #'
 #' @details
-#' At the end of each call-on item's discussion the moderator calls on every
+#' At the end of each call-on item's discussion, the moderator calls on every
 #' participant who has not spoken since the previous call-on point, or since
 #' the start for the first, in roster order. `"opening"` is the first guide
 #' item participants answer, `"midpoint"` the middle one, and `"end"` the
-#' last; points that fall on the same item count once, and item numbers count
-#' every guide item, as [fg_after_item()] does. Each call-on line is
-#' delivered as written, with no model call, and carries
-#' `metadata$call_on`; the participant then answers, with a cue in the turn
-#' instruction and no desire score, and the reply carries
-#' `metadata$called_on = TRUE`. With the default guide the points are items
-#' 2, 4, and 7, so every participant speaks during the icebreaker. Krueger
-#' (2002) describes the opening question of a focus group as a round robin.
+#' last. Points that fall on the same item count once. Item numbers count
+#' every guide item, as [fg_after_item()] does. Each call-on line is delivered
+#' as written, with no model call, and carries `metadata$call_on`. The
+#' participant then answers with a cue in the turn instruction and no desire
+#' score, and the reply carries `metadata$called_on = TRUE`. With the default
+#' guide the points are items 2, 4, and 7, so every participant speaks during
+#' the icebreaker. Krueger (2002) describes the opening question of a focus
+#' group as a round robin.
 #'
-#' The participants and the moderator see each other under handles, never
-#' under the IDs of the records: the IDs of [create_agents()] are already
-#' `"P1"`, `"P2"`, ..., and the moderator appears as `"Moderator"`. When
-#' the moderator's last question opens or closes with one participant's
-#' handle ("P3, do you agree?", "P3: what do you think?", "Could you say
-#' more, P3?"), or is a short follow-up naming one ("And P3?", "What about
-#' P3?"), and does not also put it to the group, that participant takes the
-#' next turn, without a
-#' desire score and with a sentence in its turn instruction saying that the
-#' question was put to it, and the reply carries `metadata$addressed = TRUE`.
-#' A label
-#' a speaker writes for itself at the start of its reply (`**MOD:**`,
-#' `P3:`) is removed, and the message carries
-#' `metadata$self_label_removed = TRUE`. A short opening self-introduction
-#' ("As a teacher, ", "As a retired nurse, ") is removed too, and the
-#' message carries `metadata$preamble_removed = TRUE`; a longer opening
-#' clause, or one that belongs to the statement ("As a teacher I grade
-#' papers at night, ...", "As a result, ...", "As an alternative, ..."), is
-#' kept. In both cases the
-#' reply as returned stays in `calls`.
+#' The agents see each other's handles. The transcript keeps both IDs
+#' and handles. With the default roster the participants keep their IDs
+#' and the moderator appears as `"Moderator"`. If the moderator's last
+#' question opens or closes with one participant's handle ("P3, do you
+#' agree?", "P3: what do you think?", "Could you say more, P3?"), or is a
+#' short follow-up naming one ("And P3?", "What about P3?"), and is not also
+#' put to the group, that participant takes the next turn without a desire
+#' score. The turn instruction says the question was put to that participant,
+#' and the reply carries `metadata$addressed = TRUE`.
 #'
-#' The estimate counts one output for each moderator turn the model writes,
-#' one for each participant response a question round allows, one for each
-#' participant at each call-on point, one for each probe answer (two when the
-#' probe has a `scale`, for a possible re-ask), and one for the final
-#' summary. Under
+#' The function removes a label a speaker writes for itself at the start of
+#' its reply (`**MOD:**`, `P3:`), and the message carries
+#' `metadata$self_label_removed = TRUE`. It also removes a short opening
+#' self-introduction ("As a teacher, ", "As a retired nurse, "), and the
+#' message carries `metadata$preamble_removed = TRUE`. It keeps a longer
+#' opening clause or one that belongs to the statement
+#' ("As a teacher I grade papers at night, ...", "As a result, ...",
+#' "As an alternative, ..."). In both cases the reply as returned stays in
+#' `calls`.
+#'
+#' The estimate counts one output for each model-written moderator turn, each
+#' participant response a question round allows, each participant at each
+#' call-on point, and each probe answer (two when the probe has a `scale`, for
+#' a possible re-ask). It also counts the final summary when enabled. Under
 #' `"desire_based"` it adds one desire score per participant before each
 #' response the flow chooses. With the default guide, six participants, and
-#' the default flow, two responses per question give an estimate of 111
-#' outputs (93 without call-ons) and three give 153. A session can make
+#' the default flow, two responses per question give an estimate of 112
+#' outputs (94 without call-ons) and three give 154. A session can make
 #' fewer calls, since the desire-based flow does not score the previous
 #' speaker, an addressed turn needs no scores, and a call-on point calls on
-#' only the participants who have been silent, or more, since incomplete
-#' replies are retried and a long discussion triggers interim summaries.
-#' `max_calls` applies to the estimate, and only to live runs: with
-#' `.runner` the session runs whatever the estimate.
+#' only the participants who have been silent. The estimate reserves an
+#' interim summary whenever the ten-round interval allows one. A short
+#' history may need none. The estimate excludes retries for empty or
+#' cut-off replies. Each such reply can add one call if you set a cap.
+#' `max_calls` applies to the estimate for live runs only. With `.runner`,
+#' the session runs regardless of the estimate.
 #'
-#' When a model call fails partway through the session (a provider error that
-#' persists after retries, an error from `.runner`, a reply still incomplete
-#' after its retry, or a failed interim summary), the turns already completed
-#' are not lost. The function raises an error of class
-#' `focusgroup_incomplete_session` whose `partial` field holds the
-#' `focus_group_result` built from those turns, with `metadata$complete` set to
-#' `FALSE`. The error's `phase` field names the script phase that was running,
-#' such as `"engagement_question"`, or `"interim_summary"`, and its `parent`
-#' field holds the original error. Errors raised before the session starts,
-#' such as an invalid argument or the `max_calls` check, carry no partial
-#' result. A failed final summary is not an error of this kind: the function
-#' warns and returns the complete transcript with an `NA` summary.
+#' If a model call fails partway through the session (a provider error that
+#' persists after retries, an error from `.runner`, an incomplete reply
+#' after any permitted retry, or a failed interim summary), the function
+#' raises an error of class `focusgroup_incomplete_session`. Its `partial`
+#' field holds the `focus_group_result` built from the completed turns, with
+#' `metadata$complete` set to `FALSE`. The error's `phase` field names the
+#' script phase that was running, such as `"engagement_question"`, or
+#' `"interim_summary"`, and its `parent` field holds the original error.
+#' Errors raised before the session starts, such as an invalid argument or
+#' the `max_calls` check, carry no partial result. If the final summary fails,
+#' the function warns and returns the complete transcript with an `NA` summary.
 #'
-#' Token usage that a provider did not report is unknown, not zero. A call's
-#' total is its reported total, or the sum of its sent and received counts when
-#' both are known. The `usage` component adds the reported counts of every
-#' call FocusGroup makes, including retries of incomplete replies, desire
-#' scores, and interim summaries, and its `unknown` element counts the calls
-#' whose usage was incomplete. When `unknown` is positive the subtotals are
-#' lower bounds, and when it is `NA`, as after a call that raised an error, the
-#' number of such calls cannot be determined. Retries made inside
-#' `LLMR::call_llm_robust()` are not visible here and are not counted. A
-#' reported count that is not a nonnegative whole number is treated as
-#' unknown, with a warning.
+#' Unreported provider token usage is unknown. A call's total is its reported
+#' total, or the sum of its sent and received counts when both are known.
+#' The `usage` component adds the reported counts of every call FocusGroup
+#' makes, including retries of incomplete replies, desire scores, and interim
+#' summaries. Its `unknown` element counts the calls whose usage was
+#' incomplete. When `unknown` is positive, the subtotals are lower bounds.
+#' When it is `NA`, as after a call that raised an error, the number of such
+#' calls cannot be determined. Retries made inside `LLMR::call_llm_robust()`
+#' are not visible here and are not counted. A reported count that is not a
+#' nonnegative whole number is treated as unknown, with a warning.
 #'
 #' In the transcript, a message's token count is `NA` unless every call behind
 #' the message reported it. The message's `metadata` element `usage_unknown`
 #' gives the number of those calls whose usage was incomplete.
+#'
+#' To keep every model call with its full reply, call
+#' `LLMR::llm_log_enable("session.jsonl")` before the session.
+#' [LLMR::llm_log_read()] opens the file as a data frame. With
+#' `reuse = TRUE`, a session run again with the same arguments and seed
+#' takes the replies it finds in the file and sends only the rest.
 #'
 #' @return A `focus_group_result`, a list with these components:
 #' \describe{
@@ -370,8 +347,8 @@ NULL
 #'     label the agents saw), `is_moderator`, `text`, `phase`,
 #'     `response_id`, `finish_reason`, `sent_tokens`, `rec_tokens`,
 #'     `total_tokens`, `duration_s`, `provider`, `model`, `timestamp` (in UTC),
-#'     and the list-column `metadata`, which marks, among others, delivered
-#'     lines (`verbatim`), injected messages (`injected`, `injection`),
+#'     and the list-column `metadata`. The metadata includes markers for
+#'     delivered lines (`verbatim`), injected messages (`injected`, `injection`),
 #'     call-on lines (`call_on`, a list of `point`, `participant`, and
 #'     `handle`), the replies to them (`called_on`), replies to a moderator
 #'     line that addressed the speaker (`addressed`), replies whose
@@ -381,8 +358,8 @@ NULL
 #'   \item{summary}{The final summary. It is `NA` when the final summary call
 #'     failed, and `character(0)` in a partial result that stopped before it
 #'     or in a session run with `final_summary = FALSE`.}
-#'   \item{participants}{A data frame with one row per agent: `id`, `handle`, `role`,
-#'     `is_moderator`, `persona`, `communication_style` (the agent's
+#'   \item{participants}{A data frame with one row per agent: `id`, `handle`,
+#'     `role`, `is_moderator`, `persona`, `communication_style` (the agent's
 #'     style instruction), `demographics`, `survey_responses`,
 #'     `provider`, and `model`. When the participants were drawn from the
 #'     bundled ANES records, the rows drawn are recorded in
@@ -397,40 +374,49 @@ NULL
 #'     `failure` (`NULL`, or a list with the `phase` and `message` of the
 #'     error that stopped the session); then the conditions of the run:
 #'     `max_participant_responses`, `seed` (`NA` when none was given),
-#'     `on_desire_failure`, `reasoning_effort`, `max_tokens` (the token
-#'     limit of each call type), `call_settings` (a data frame giving, for
-#'     each call type and agent, the provider, model, and model parameters
-#'     the calls start from), `prompt_templates`, `standing_rules` (the
-#'     system-message rules for participants and the moderator),
-#'     `disclosure`, `versions` (of FocusGroup, LLMR, and R), `started`, and
-#'     `branch` (`NULL`, or for a session run by [run_focus_group_arms()] its
-#'     arm and branch point), `handles` (a data frame of `agent_id` and
-#'     `handle`), `call_on_silent` (a list of the `points` and the guide
-#'     `items` they fall on, both empty when call-ons are off),
-#'     `call_on_text`, `final_summary`, `guide` (the guide items as the
-#'     session ran them, each a list with `phase` and, when set, `text` and
-#'     `verbatim`), and `flow_params` (the parameters of the turn-taking
-#'     rule: `initial_propensities` and `recovery_increment` for
+#'     `on_desire_failure`, `reasoning_effort`, `max_tokens` (the limit
+#'     supplied in `max_tokens_config` for each type, otherwise `NA`),
+#'     `call_settings` (a data frame giving, for each call type and agent, the
+#'     provider, model, and model parameters the calls start from),
+#'     `prompt_templates`, `standing_rules` (the system-message rules for
+#'     participants and the moderator), `disclosure`, `versions` (of
+#'     FocusGroup, LLMR, and R), `started`, and `branch` (`NULL`, or for a
+#'     session run by [run_focus_group_arms()] its arm and branch point),
+#'     `handles` (a data frame of `agent_id` and `handle`), `call_on_silent`
+#'     (a list of the `points` and the guide `items` they fall on, both empty
+#'     when call-ons are off), `call_on_text`, `final_summary`, `guide` (the
+#'     guide items as the session ran them, each a list with `phase` and, when
+#'     set, `text` and `verbatim`), and `flow_params` (the parameters of the
+#'     turn-taking rule: `initial_propensities` and `recovery_increment` for
 #'     `"probabilistic"`, `min_desire_threshold` and `on_desire_failure`
-#'     for `"desire_based"`, none otherwise). It holds no configuration
-#'     object.}
+#'     for `"desire_based"`, none otherwise). `template_set` names the set
+#'     ("custom" for a list), `rendering_report` records the persona fields
+#'     when available, `persona_sources` distinguishes supplied descriptions
+#'     from rendered persona fields, `context_limit` gives the history limit,
+#'     and `checks` lists language checks that did not apply. It holds no
+#'     configuration object.}
 #'   \item{calls}{A data frame with one row per model call the session
 #'     made, in order, including retries and failed calls: `call_id`,
 #'     `call_type` (`"moderator"`, `"participant"`, `"desire"`, `"summary"`,
 #'     `"interim_summary"`, or `"probe"`), `agent_id`, `attempt` (2 for a
 #'     retry), `round`, `phase`, `message_id` (the message the call produced,
 #'     if any), `provider`, `model`, the list-columns `settings` (the model
-#'     parameters sent) and `messages` (the messages sent), `raw_text` (the
+#'     parameters declared) and `messages` (the messages sent), `raw_text` (the
 #'     reply before any cleaning), `thinking` (reasoning the provider returned
 #'     separately), `cleaned_text`, `score` (for desire calls), `finish_reason`,
 #'     `response_id`, `sent_tokens`, `rec_tokens`, `total_tokens`,
 #'     `reasoning_tokens`, `duration_s`, `error` (the error a failed call
 #'     raised), `timestamp`, and `arm` (the arm of a session continued by
 #'     [run_focus_group_arms()], otherwise `NA`). Only scalar sampling and
-#'     length parameters enter `settings`; keys and endpoint addresses never
-#'     do.}
+#'     length parameters enter `settings`. The `response` attribute of
+#'     `calls` holds a list named by call ID. Each entry gives
+#'     the served model (`model_version`),
+#'     the table of `adjustments` and whether LLMR read the reply from a
+#'     log (`reused`). Missing details are `NA`. A table with zero rows
+#'     means LLMR sent the request as declared.}
 #'   \item{routing}{A data frame with one row per speaker selection: `pick`,
-#'     `round`, `phase`, `turn` (the participant turn it chose for),
+#'     the selection number, then `round`, `phase`, and `turn` (the
+#'     participant turn it chose for),
 #'     `flow`, `rule` (such as `"rotation"`, `"propensity_draw"`,
 #'     `"highest_score"`, `"threshold_lowered"`, `"highest_below_threshold"`,
 #'     `"uniform_after_failure"`, or, for turns the flow did not choose,
@@ -441,8 +427,9 @@ NULL
 #'     `threshold`, `tie_break` (`"none"`, `"random"`, or `"draw"`),
 #'     `scoring_mode`, and the list-columns `candidates`, `excluded` (named
 #'     by participant, giving the reason, such as `"previous_speaker"` or
-#'     `"score_failed"`), `scores` (desire scores, or selection
-#'     probabilities for `"probabilistic"`), and `tied`, followed by `arm`.}
+#'     `"score_failed"`), `scores` (the participants' ratings of how much
+#'     they want to speak, or selection probabilities for `"probabilistic"`),
+#'     and `tied`, followed by `arm`.}
 #'   \item{probes}{A data frame with one row per probe answer: `probe` (its
 #'     label), `point`, `agent_id`, `question`, `answer` (the final answer,
 #'     or `NA` when none came), `value` (the number read from the answer for
@@ -457,7 +444,7 @@ NULL
 #'     `speaker_id`, `from`, `visibility`, `text`, `cut_after_message_id`
 #'     (the message it follows), `round`, `phase`, `turn`, `as_turn`
 #'     (`TRUE` for a participant's injected turn), and `replaced` (for such
-#'     a turn, the turn it took the place of: `"flow"`, `"addressed"`, or
+#'     a turn, the turn it replaced: `"flow"`, `"addressed"`, or
 #'     `"called_on"`; `"none"` for a line from someone other than the
 #'     participant called on, who still answers next).}
 #' }
@@ -471,12 +458,11 @@ NULL
 #' `participants`, `as_turn` and `replaced` in `injections`, and
 #' `metadata$guide` and `metadata$flow_params`.
 #'
-#' A result is saved whole with [saveRDS()], and its `focus_group` then
-#' holds the model configuration, which may contain a literal API key or a
-#' private endpoint, and the runner. `format()` writes the record without
-#' them, one JSON object per line, for a file that
-#' [focus_group_from_transcript()] reads back; see
-#' [format.focus_group_result()].
+#' [saveRDS()] saves the whole result. Its `focus_group` holds the model
+#' configuration, which may contain a literal API key or a private endpoint.
+#' It also holds the runner. [format.focus_group_result()] omits the model
+#' configurations and runners from the JSON lines that
+#' [focus_group_from_transcript()] reads back.
 #'
 #' @references Krueger, R. A. (2002). *Designing and Conducting Focus Group
 #'   Interviews*. University of Minnesota.
@@ -485,20 +471,18 @@ NULL
 #' cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
 #'                         api_key = LLMR::llm_api_key_env("GROQ_API_KEY"))
 #' guide <- list(
-#'   Opening = "Welcome the participants and state the ground rules.",
-#'   Exploration = "Which funding priority deserves attention first?",
-#'   Closing = "Thank the participants and close the session."
+#'   Exploration = "Which funding priority deserves attention first?"
 #' )
-#'
+#' agents <- create_agents(2, cfg)
 #' scripted <- function(experiments, ...) {
 #'   experiments$response_text <- "Evening opening hours matter most to me."
+#'   experiments$finish_reason <- "stop"
 #'   experiments
 #' }
 #' result <- run_focus_group(
 #'   topic = "Library funding priorities",
-#'   config = cfg,
-#'   n_participants = 2,
-#'   guide = guide,
+#'   agents = agents, guide = guide, moderator_verbatim = TRUE,
+#'   prompt_templates = "plain", final_summary = FALSE,
 #'   flow = "round_robin",
 #'   verbose = FALSE,
 #'   .runner = scripted
@@ -508,7 +492,7 @@ NULL
 #' # The scripted runner reports no token counts, so usage is unknown.
 #' result$usage
 #'
-#' # A session that fails partway returns what it completed.
+#' # Catch the partial result if a turn fails.
 #' failing <- local({
 #'   calls <- 0
 #'   function(experiments, ...) {
@@ -520,6 +504,7 @@ NULL
 #' partial <- tryCatch(
 #'   run_focus_group("Library funding priorities", cfg, n_participants = 2,
 #'                   guide = guide, flow = "round_robin", verbose = FALSE,
+#'                   final_summary = FALSE,
 #'                   .runner = failing),
 #'   focusgroup_incomplete_session = function(e) e$partial
 #' )
@@ -535,12 +520,14 @@ run_focus_group <- function(topic, config, n_participants = 6,
                             max_participant_responses = NULL, max_calls = 120L,
                             confirm = FALSE, max_tokens_config = NULL,
                             reasoning_effort = NULL,
-                            on_desire_failure = c("error", "random"),
+                            on_desire_failure = c("random", "error"),
                             injections = NULL, probes = NULL,
                             moderator_verbatim = FALSE,
                             call_on_silent = c("opening", "midpoint", "end"),
                             call_on_text = NULL, handles = NULL,
-                            final_summary = TRUE, .runner = NULL) {
+                            final_summary = TRUE, .runner = NULL,
+                            agents = NULL, prompt_templates = "default",
+                            context_limit = 64000L) {
   message_mode <- match.arg(message_mode)
   on_desire_failure <- match.arg(on_desire_failure)
   injections <- .fg_injection_list(injections)
@@ -556,8 +543,13 @@ run_focus_group <- function(topic, config, n_participants = 6,
     moderator_verbatim = moderator_verbatim, call_on_silent = call_on_silent,
     call_on_text = call_on_text, handles = handles,
     final_summary = final_summary, n_arms = 1L, .runner = .runner,
-    seed_env = environment())
+    seed_env = environment(), agents = agents, prompt_templates = prompt_templates,
+    context_limit = context_limit, injected = length(injections) > 0L)
 
+  if (inherits(.runner, "fg_turn_runner")) {
+    setup$final_summary <- final_summary
+    return(.fg_turn_run(setup))
+  }
   result <- .fg_execute_session(setup$fg, flow, message_mode,
                                 setup$n_participants, setup$estimated_calls,
                                 verbose, run_meta = setup$run_meta,
@@ -579,13 +571,30 @@ run_focus_group <- function(topic, config, n_participants = 6,
                               reasoning_effort, on_desire_failure, probes,
                               moderator_verbatim, call_on_silent,
                               call_on_text, handles, final_summary, n_arms,
-                              .runner, seed_env) {
+                              .runner, seed_env, agents, prompt_templates,
+                              context_limit, n_groups = 1L, branch = NULL, injected = FALSE) {
+  templates <- .fg_templates(prompt_templates)
+  if (!is.null(agents)) {
+    if (!is.null(demographics) || !is.null(survey_responses)) {
+      stop("Supply `agents` or participant data separately.", call. = FALSE)
+    }
+    if (!is.list(agents) || length(agents) < 2L || is.null(names(agents)) ||
+        anyDuplicated(names(agents)) || !all(vapply(agents, inherits, logical(1), "FGAgent")) ||
+        !identical(names(agents), vapply(agents, function(a) a$id, "", USE.NAMES = FALSE))) {
+      stop("`agents` must be a roster of FGAgent objects named by distinct IDs.", call. = FALSE)
+    }
+    mods <- which(vapply(agents, function(a) isTRUE(a$is_moderator), logical(1)))
+    if (length(mods) != 1L) stop("`agents` must have exactly one moderator.", call. = FALSE)
+    n_participants <- length(agents) - 1L
+    if (missing(config) || is.null(config)) config <- agents[[mods]]$config
+    for (agent in agents) .fg_validate_config(agent$config %||% config)
+  }
   .fg_validate_config(config)
   .fg_check_seed(seed)
   reasoning_effort <- .fg_validate_reasoning_effort(reasoning_effort)
   probes <- .fg_probe_list(probes)
   .fg_check_flag(final_summary, "final_summary")
-  call_on_text <- .fg_check_call_on_text(call_on_text)
+  call_on_text <- .fg_check_call_on_text(call_on_text %||% templates$call_on_text)
   if (!is.null(max_tokens_config) && !is.list(max_tokens_config)) {
     stop("`max_tokens_config` must be `NULL` or a named list.", call. = FALSE)
   }
@@ -642,7 +651,7 @@ run_focus_group <- function(topic, config, n_participants = 6,
       (if (identical(flow, "desire_based")) (1 + as.double(n_participants)) else 1) +
       points_bound * as.double(n_participants) + 1)
   }
-  question_script <- .fg_build_question_script(guide, topic)
+  question_script <- .fg_build_question_script(guide, topic, templates)
   estimate_script <- question_script
   if (!length(estimate_script)) {
     estimate_script <- list(
@@ -651,17 +660,13 @@ run_focus_group <- function(topic, config, n_participants = 6,
       list(phase = "closing")
     )
   }
-  response_phases <- c(
-    "icebreaker_question", "engagement_question", "exploration_question",
-    "probing_focused", "ending_question", "generic_discussion"
-  )
   verbatim <- .fg_verbatim_items(moderator_verbatim, length(estimate_script))
   if (length(verbatim)) {
     if (!length(question_script)) question_script <- estimate_script
     for (i in verbatim) question_script[[i]]$verbatim <- TRUE
   }
   phases <- vapply(estimate_script, `[[`, character(1), "phase")
-  question_rounds <- sum(phases %in% response_phases)
+  question_rounds <- sum(phases %in% .fg_response_phases)
   moderator_outputs <- length(estimate_script) - length(verbatim)
   participant_outputs <- as.double(question_rounds) * response_limit
   desire_outputs <- if (identical(flow, "desire_based")) {
@@ -679,11 +684,60 @@ run_focus_group <- function(topic, config, n_participants = 6,
   call_on <- .fg_call_on_points(call_on_silent, phases)
   call_on_outputs <- length(call_on$items) * as.double(n_participants)
   summary_outputs <- if (isTRUE(final_summary)) 1 else 0
+  per_session <- moderator_outputs + participant_outputs + desire_outputs +
+    call_on_outputs + probe_outputs + summary_outputs
+  shared <- 0
+  done <- 0L
+  if (!is.null(branch)) {
+    # Count the shared moderator lines and completed discussions once.
+    # Earlier call-ons can shift a turn cut to an earlier item.
+    discussion <- which(phases %in% .fg_response_phases)
+    items <- seq_along(phases)
+    closing <- which(phases == "closing" & items > max(c(0, discussion)))
+    k <- switch(branch$type,
+      after_item = branch$value,
+      before_closing = if (length(closing)) closing[1] - 1L else length(items),
+      before_turn = {
+        capacity <- cumsum((items %in% discussion) * as.double(response_limit) +
+                           (items %in% call_on$items) * as.double(n_participants))
+        sum(capacity < branch$value) + 1L
+      })
+    done <- if (branch$type == "before_closing") k else k - 1L
+    turns <- sum(discussion <= done) * as.double(response_limit)
+    shared <- sum(items <= k & !items %in% verbatim) +
+      turns * (if (flow == "desire_based") 1 + n_participants else 1) +
+      sum(call_on$items <= done) * as.double(n_participants)
+    if (branch$type == "before_turn") {
+      # The first turns of this item were also shared. A call-on has
+      # no score, and all earlier call-on slots are already reserved.
+      remaining <- max(0, branch$value - 1 - turns -
+                          sum(call_on$items <= done) * as.double(n_participants))
+      shared <- shared + remaining
+      if (flow == "desire_based") shared <- shared + min(remaining, response_limit) * n_participants
+    }
+    for (probe in probes) {
+      before <- vapply(probe$at, function(p) switch(p$type,
+        start = TRUE, end = FALSE, before_closing = branch$type == "before_closing",
+        after_item = p$value <= k,
+        before_turn = p$value <= if (branch$type == "before_turn") branch$value else turns),
+        logical(1))
+      shared <- shared + sum(before) * as.double(length(probe$participants %||% seq_len(n_participants))) *
+        (if (is.null(probe$scale)) 1 else 2)
+    }
+  }
+  # The latest message always fits. Without an injection or participant
+  # turn, the first guide line has no earlier discussion to summarize.
+  first_injection <- !is.null(branch) && (
+    (branch$type == "after_item" && branch$value == 1L) ||
+    (branch$type == "before_closing" && phases[1] == "closing"))
+  first <- if (injected || first_injection || phases[1] %in% .fg_response_phases) 1L else 2L
+  if (identical(branch$type, "before_closing") && !length(closing)) done <- length(phases) + 1L
+  interim <- .fg_interim_reserve(phases, first, done, n_arms)
   estimated_calls <- .fg_validate_estimate(
-    (moderator_outputs + participant_outputs + desire_outputs + call_on_outputs +
-       probe_outputs + summary_outputs) * as.double(n_arms)
-  )
-  if (is.null(.runner) && estimated_calls > max_calls && !confirm) {
+    (per_session * as.double(n_arms) - shared * (n_arms - 1) + interim) * n_groups)
+  live <- is.null(.runner) && (is.null(agents) ||
+    any(vapply(agents, function(a) is.null(a$.runner), logical(1))))
+  if (live && estimated_calls > max_calls && !confirm) {
     stop(
       "Estimated model outputs (", estimated_calls, ") exceed `max_calls` (",
       as.integer(max_calls), "). Increase `max_calls` or set `confirm = TRUE` ",
@@ -704,13 +758,10 @@ run_focus_group <- function(topic, config, n_participants = 6,
     cat("Estimated model outputs:", estimated_calls, "\n")
   }
 
-  agents <- create_agents(
-    n_participants = n_participants,
-    config = config,
-    demographics = demographics,
-    survey_responses = survey_responses,
-    .runner = .runner
-  )
+  if (is.null(agents)) {
+    agents <- create_agents(n_participants, config, demographics, survey_responses,
+                            .runner = .runner)
+  }
   moderator_id <- names(agents)[vapply(
     agents, function(agent) isTRUE(agent$is_moderator), logical(1)
   )][1]
@@ -718,7 +769,7 @@ run_focus_group <- function(topic, config, n_participants = 6,
     stop("No moderator found in the agent roster.", call. = FALSE)
   }
 
-  purpose <- paste("To explore perspectives and experiences related to", topic)
+  purpose <- replace_placeholders(templates$purpose, list(topic = topic))
   fg <- FocusGroup$new(
     topic = topic,
     purpose = purpose,
@@ -727,8 +778,8 @@ run_focus_group <- function(topic, config, n_participants = 6,
     turn_taking_flow = create_conversation_flow(
       flow, agents, moderator_id,
       flow_params = list(on_desire_failure = on_desire_failure)),
-    question_script = question_script,
-    admin_config = config,
+    question_script = question_script, prompt_templates = prompt_templates,
+    context_limit = context_limit, admin_config = config,
     max_tokens_config = max_tokens_config %||% list(),
     max_participant_responses = response_limit,
     reasoning_effort = reasoning_effort,
@@ -737,8 +788,17 @@ run_focus_group <- function(topic, config, n_participants = 6,
     call_on_text = call_on_text
   )
 
+  for (agent in fg$agents) {
+    agent$config <- agent$config %||% config
+    if (!is.null(.runner)) agent$.runner <- .runner
+    agent$history <- list()
+    agent$tokens_sent_agent <- agent$tokens_received_agent <- 0
+    agent$tokens_total_agent <- agent$usage_unknown_agent <- 0
+  }
   list(fg = fg, flow = flow, message_mode = message_mode,
        n_participants = n_participants, estimated_calls = estimated_calls,
+       turns = list(questions = question_rounds, call_ons = call_on_outputs,
+                    utterances = length(estimate_script) + participant_outputs + 2 * call_on_outputs),
        probes = probes,
        run_meta = list(seed = seed, on_desire_failure = on_desire_failure))
 }
@@ -931,6 +991,11 @@ run_focus_group <- function(topic, config, n_participants = 6,
         call_on_text = focus_group$call_on_text %||% NA_character_,
         final_summary = !isFALSE(records$info$final_summary),
         guide = focus_group$question_script %||% list(),
+        template_set = focus_group$template_set %||% NA_character_,
+        rendering_report = attr(focus_group$agents, "rendering_report", exact = TRUE),
+        persona_sources = lapply(focus_group$agents, function(a) a$persona_source),
+        context_limit = focus_group$context_limit %||% NA_integer_,
+        checks = records$info$checks,
         flow_params = .fg_flow_params(focus_group$turn_taking_flow)
       ),
       calls = .fg_calls_data(records$calls),
@@ -938,6 +1003,7 @@ run_focus_group <- function(topic, config, n_participants = 6,
       probes = .fg_probes_data(records$probes),
       injections = .fg_injections_data(records$injections)
     ),
+    session_version = records$info[["session_version"]] %||% 2L,
     class = c("focus_group_result", "list")
   )
 }
@@ -951,53 +1017,36 @@ run_focus_group <- function(topic, config, n_participants = 6,
     stringsAsFactors = FALSE)
 }
 
-# A session's token limits by call type.
+# Keep per-task limits separate from the limits of individual models.
 .fg_token_limits <- function(focus_group) {
-  limit <- function(name, default) as.numeric(focus_group[[name]] %||% default)
-  list(utterance = limit("max_tokens_utterance", NA_real_),
-       moderator = limit("max_tokens_moderator", NA_real_),
-       desire = limit("max_tokens_desire", NA_real_),
-       desire_retry = limit("max_tokens_desire_retry", .fg_desire_retry_tokens),
-       summary = limit("max_tokens_summary", 400),
-       interim_summary = limit("max_tokens_interim_summary", 250),
-       probe = limit("max_tokens_probe", NA_real_))
+  stats::setNames(lapply(.fg_limit_names, function(key) {
+    as.double(focus_group[[paste0("max_tokens_", key)]] %||% NA_real_)
+  }), .fg_limit_names)
 }
 
-# The settings each call type starts from, by agent: the allowlisted model
-# parameters after the session's limits and reasoning effort are applied. A
-# participant's reply is at least 220 tokens, and the moderator's opening and
-# closing use 300 and 250, when the configuration sets no limit. The
-# settings of each call as made are in the `calls` record.
 .fg_settings_data <- function(focus_group) {
   rows <- list()
-  add <- function(type, agent_id, config, max_tokens = NULL, temperature = NULL) {
-    if (is.null(config) || !inherits(config, "llm_config")) return(invisible())
-    if (!is.null(max_tokens)) config$model_params$max_tokens <- max_tokens
-    if (!is.null(temperature)) {
-      config$model_params$temperature <- config$model_params$temperature %||% temperature
-    }
-    config <- .fg_with_params(config, .fg_call_params(focus_group, type))
-    rows[[length(rows) + 1L]] <<- list(call_type = type, agent_id = agent_id,
-      provider = config$provider %||% NA_character_,
-      model = config$model %||% NA_character_,
-      settings = .fg_call_settings(config))
-  }
   limits <- .fg_token_limits(focus_group)
-  moderator_id <- focus_group$moderator_id %||% NA_character_
+  add <- function(type, id, config) {
+    if (is.null(config)) return(invisible())
+    key <- if (type == "participant") "utterance" else type
+    config <- .fg_with_params(config, .fg_call_params(focus_group, type), limits[[key]])
+    rows[[length(rows) + 1L]] <<- list(call_type = type, agent_id = id,
+      provider = config$provider %||% NA_character_,
+      model = config$model %||% NA_character_, settings = .fg_call_settings(config))
+  }
   for (id in names(focus_group$agents)) {
     config <- focus_group$agents[[id]]$config
-    configured <- config$model_params$max_tokens
-    if (identical(id, moderator_id)) {
-      add("moderator", id, config, configured %||% limits$moderator, 0.7)
+    if (identical(id, focus_group$moderator_id)) {
+      add("moderator", id, config)
     } else {
-      add("participant", id, config,
-          configured %||% max(limits$utterance, 220, na.rm = TRUE), 0.7)
-      add("desire", id, config, limits$desire)
-      if (!is.na(limits$probe)) add("probe", id, config, limits$probe)
+      add("participant", id, config)
+      add("desire", id, config)
+      add("probe", id, config)
     }
   }
-  add("summary", NA_character_, focus_group$admin_config, limits$summary)
-  add("interim_summary", NA_character_, focus_group$admin_config, limits$interim_summary)
+  add("summary", NA_character_, focus_group$admin_config)
+  add("interim_summary", NA_character_, focus_group$admin_config)
   out <- data.frame(
     call_type = vapply(rows, `[[`, character(1), "call_type"),
     agent_id = vapply(rows, function(r) as.character(r$agent_id), character(1)),
@@ -1051,7 +1100,23 @@ run_focus_group <- function(topic, config, n_participants = 6,
   out$error <- col("error", "character")
   out$timestamp <- as.POSIXct(col("timestamp", "double"), origin = "1970-01-01", tz = "UTC")
   out$arm <- col("arm", "character")
+  replies <- lapply(calls, function(call) {
+    details <- .fg_unknown_response
+    keep <- intersect(names(details), names(call))
+    details[keep] <- call[keep]
+    details
+  })
+  attr(out, "response") <- stats::setNames(replies, out$call_id)
   out
+}
+
+.fg_unknown_response <- list(model_version = NA_character_,
+                             adjustments = NA, reused = NA)
+
+# Rows can change order without changing the call IDs.
+.fg_responses <- function(calls) {
+  replies <- attr(calls, "response", exact = TRUE)
+  lapply(as.character(calls$call_id), function(id) replies[[id]] %||% .fg_unknown_response)
 }
 
 # The `probes` component of a result: one row per probe answer.
@@ -1125,10 +1190,10 @@ run_focus_group <- function(topic, config, n_participants = 6,
 
 #' Print a focus group result
 #'
-#' Prints the topic, the participant and message counts, and the total token
-#' count. When some calls did not report their usage, the count is shown as a
-#' lower bound ("at least ..."), or as "unknown" when no call reported it, and
-#' a further line says how many calls are affected.
+#' Prints the topic, participant and message counts, and total token count.
+#' If any calls did not report usage, the count is shown as a lower bound
+#' ("at least ..."), or as "unknown" if none reported usage. In either case,
+#' another line gives the number of calls with incomplete usage when known.
 #' @param x A `focus_group_result`.
 #' @param ... Unused.
 #' @return `x`, invisibly.
@@ -1149,32 +1214,34 @@ print.focus_group_result <- function(x, ...) {
 #' Creates participant agents from supplied records, direct personas, or
 #' the bundled ANES 2024 records, and adds a moderator.
 #'
-#' @param n_participants Integer number of participants to create
+#' @param n_participants Integer number of participants to create.
 #' @param config An explicit `LLMR::llm_config` for all agents.
-#' @param demographics Optional data frame, one row per participant. When it,
-#'   `survey_responses`, and `direct_persona_descriptions` are all NULL,
-#'   participants are drawn from the bundled ANES 2024 records. Columns with
-#'   value labels (class `haven_labelled`) are an error unless the personas
-#'   are supplied: [create_agents_from_data()] renders them, where this
-#'   function would show their codes.
-#' @param survey_responses Optional data frame of survey answers, one row per
-#'   participant, with value labels treated as for `demographics`.
-#' @param direct_persona_descriptions Optional character vector of pre-rendered
-#'   participant personas. When supplied, these descriptions are used directly
-#'   and are recycled in order if necessary. Demographics and survey responses
-#'   remain attached as raw reporting fields.
+#' @param demographics Optional data frame with one row per participant or
+#'   list with one named record per participant. If
+#'   `demographics`, `survey_responses`, and `direct_persona_descriptions`
+#'   are all NULL, participants come from the 2024 American National Election
+#'   Studies, a United States survey. The 100 bundled respondents were selected
+#'   for diversity and do not represent population proportions. Only their
+#'   demographics enter the default personas. Columns with value labels
+#'   (class `haven_labelled`) cause an error unless personas are supplied.
+#'   Use [create_agents_from_data()] to show the labels in the personas.
+#' @param survey_responses Optional survey answers in a data frame or list of
+#'   records, as for `demographics`.
+#' @param direct_persona_descriptions Optional character vector of participant
+#'   persona descriptions. The descriptions are used directly and recycled in
+#'   order if needed. Demographics and survey responses remain attached as raw
+#'   reporting fields.
 #' @param na_strings Character vector of regular expressions, matched ignoring
-#'   case, that mark a text or factor value of `demographics` or
-#'   `survey_responses` as a missing-data label, which the persona leaves
-#'   out, by the rule described under Rendering answers in
-#'   [create_agents_from_survey()]: a value that matches and starts with a
-#'   negative code or one of 90 and above ("-9. Refused", "\[-8\] Don't know",
-#'   "97. Refused"), or one that says nothing but the matched wording
-#'   ("Refused to answer", "Don't know (VOL)"). Answers that use such words
-#'   ("I keep missing the bus", "2. Refused to take sides") are kept, and
-#'   numbers are never read this way. Each value left out is recorded in the
-#'   rendering report, with a message naming the fields. The default is
-#'   [fg_default_na_strings()]; `character()` turns the screening off.
+#'   case. Text or factor values in data frame columns are
+#'   left out of the persona if they match and start with a negative code or a
+#'   code of 90 or above ("-9. Refused", "\[-8\] Don't know", "97. Refused"),
+#'   or contain only the matched wording, as in "Refused to answer" or
+#'   "Don't know (VOL)". Answers that use such words ("I keep missing the bus",
+#'   "2. Refused to take sides") are kept. Numeric values are not screened
+#'   this way. Each value left out is recorded in the rendering report, with a
+#'   message naming the fields. See Rendering answers in
+#'   [create_agents_from_survey()]. The default is [fg_default_na_strings()];
+#'   `character()` turns screening off.
 #' @param .runner Optional function used instead of live model calls and stored
 #'   on every agent.
 #'
@@ -1221,13 +1288,8 @@ create_agents <- function(n_participants, config, demographics = NULL,
   }
   n_participants <- as.integer(n_participants)
 
-  # The easy route. With nothing supplied, participants are drawn from the
-  # bundled ANES 2024 records rather than invented: real respondents, their
-  # demographic profile rendered with the survey's own question wording. The
-  # 100 rows are diversity-selected, not a representative sample. For the
-  # respondents' stated answers as well, use create_agents_from_data() on the
-  # full frame; for other populations, create_agents_from_survey(). The roster
-  # records which rows were drawn.
+  # The default draw uses only the demographic fields of the bundled ANES
+  # records. The roster keeps the row positions in the bundled data.
   if (is.null(demographics) && is.null(survey_responses) &&
       is.null(direct_persona_descriptions)) {
     personas <- FocusGroup::anes_2024_personas
@@ -1277,9 +1339,8 @@ create_agents <- function(n_participants, config, demographics = NULL,
     }
   }
 
-  # A frame with fewer rows than participants would have to be recycled, and
-  # recycled rows are one research unit masquerading as several
-  # (pseudoreplication). Refuse; the caller can sample explicitly.
+  # Each participant needs a distinct row unless the caller explicitly
+  # supplies repeated records.
   if (is.data.frame(demographics) && nrow(demographics) > 0 &&
       nrow(demographics) < n_participants) {
     stop(sprintf(paste(
@@ -1304,7 +1365,6 @@ create_agents <- function(n_participants, config, demographics = NULL,
   screened_demographics <- isTRUE(attr(demographics, "focusgroup_screened"))
   screened_survey <- isTRUE(attr(survey_responses, "focusgroup_screened"))
 
-  # Create participants
 
   for (i in seq_len(n_participants)) {
     agent_demographics <- if (!is.null(demographics) && is.data.frame(demographics) && nrow(demographics) > 0) {
@@ -1312,8 +1372,7 @@ create_agents <- function(n_participants, config, demographics = NULL,
     } else if (!is.null(demographics) && !is.data.frame(demographics) && is.list(demographics) && length(demographics) >= i) {
       demographics[[i]]
     } else {
-      # No demographics were supplied (direct personas, or a short list):
-      # attach nothing rather than inventing a record.
+      # A direct description or a short list can leave demographics absent.
       list()
     }
 
@@ -1354,6 +1413,9 @@ create_agents <- function(n_participants, config, demographics = NULL,
       id = paste0("P", i),
       agent_details = list(
         direct_persona_description = persona,
+        persona_fields = if (is.null(direct_persona_descriptions)) list(
+          demographics = shown_demographics, survey_responses = shown_survey,
+          style = getOption("focusgroup.persona_style", "labeled")),
         demographics = agent_demographics,
         survey_responses = agent_survey
       ),
@@ -1363,13 +1425,10 @@ create_agents <- function(n_participants, config, demographics = NULL,
     )
   }
 
-  # Create moderator
-  moderator_persona <- "You are an experienced focus group moderator. You facilitate discussion, ask follow-up questions, ensure all participants have opportunities to speak, and guide the conversation through different phases. You remain neutral and encouraging."
-
   agents[["MOD"]] <- FGAgent$new(
     id = "MOD",
     agent_details = list(
-      direct_persona_description = moderator_persona,
+      moderator_persona = TRUE,
       demographics = list(role = "professional_moderator")
     ),
     config = config,
@@ -1447,19 +1506,20 @@ create_agents <- function(n_participants, config, demographics = NULL,
 #' Analyze Focus Group Results
 #'
 #' Runs descriptive analyses offline. Thematic analysis and a model-generated
-#' summary are opt-in and run only when `config` is supplied.
+#' summary run only when `config` is supplied.
 #'
-#' @param focus_group_result A `FocusGroup` object or `focus_group_result`. A
-#'   result whose `focus_group` is `NULL`, as one saved without its session
-#'   object, is read back with [focus_group_from_transcript()].
+#' @param focus_group_result A `FocusGroup` object or `focus_group_result`.
+#'   Results with a `NULL` `focus_group`, such as those saved without the
+#'   session object, are read with [focus_group_from_transcript()].
 #' @param num_topics Integer number of topics for topic modeling.
-#' @param speakers Whose turns the text statistics describe:
-#'   `"participants"` (default) excludes the moderator's scripted turns;
-#'   `"all"` keeps them. The transcript itself always retains every turn.
-#' @param language Language of the transcript (default `"en"`). The
-#'   TF-IDF stop-word list and the readability formula are English-specific,
-#'   so those components are skipped, with a note in `issues`, for any other
-#'   value.
+#' @param speakers Speakers whose turns the text statistics describe.
+#'   `"participants"` (default) excludes the moderator when there are other
+#'   speakers and includes outside voices. `"all"` includes the moderator.
+#'   The original transcript keeps every turn.
+#' @param language Language of the transcript (default `"en"`). The topic and
+#'   TF-IDF stop-word lists and the readability formula use English. These
+#'   components are skipped for any other value or for non-Latin text, with a
+#'   note in `issues`.
 #' @param include_plots Logical. Attempt the four descriptive plots.
 #' @param config Optional explicit `LLMR::llm_config`. When supplied, thematic
 #'   analysis and a model summary are generated.
@@ -1467,15 +1527,15 @@ create_agents <- function(n_participants, config, demographics = NULL,
 #'   model analyses.
 #'
 #' @details
-#' The two model analyses add their usage to the token fields of the
-#' `FocusGroup` object, including calls made before one of them fails. The
-#' `usage` component of a `focus_group_result` passed in is not changed: it
-#' records the session as run. An error from a model analysis is not caught.
+#' The two model analyses add their token usage to the `FocusGroup` object,
+#' including usage from calls made before an analysis fails. The `usage`
+#' component of a supplied `focus_group_result` is unchanged and records the
+#' session as run. An error from a model analysis is not caught.
 #'
-#' @return A `focus_group_analysis` containing the returned analysis
-#'   components, `basic_stats`, `topics`, `tfidf`, `readability`, `themes`,
-#'   `model_summary`, and `plots`, and an `issues` table with columns
-#'   `component` and `reason` for the components that were skipped or failed.
+#' @return A `focus_group_analysis` with components `basic_stats`, `topics`,
+#'   `tfidf`, `readability`, `themes`, `model_summary`, and `plots`. Its
+#'   `issues` table has columns `component` and `reason` for components that
+#'   were skipped or failed.
 #'
 #' @examples
 #' transcript <- data.frame(
@@ -1599,19 +1659,26 @@ analyze_focus_group <- function(focus_group_result,
     basic_stats$speaker_stats <- basic_stats$speaker_stats[keep_rows, ,
                                                            drop = FALSE]
   }
-  topics <- capture_component(
-    "topics", function() fg$analyze_topics(num_topics = as.integer(num_topics)),
-    list()
-  )
   empty_tfidf <- dplyr::tibble(
     speaker_id = character(), term = character(), tf_idf = double()
   )
-  english_only <- identical(tolower(language), "en")
+  english_only <- identical(tolower(language), "en") &&
+    !.fg_non_latin(basic_stats$full_transcript)
+  if (!english_only) {
+    warning("English word lists and readability checks not applied. See `issues`.", call. = FALSE)
+  }
+  topics <- if (english_only) {
+    capture_component("topics", function() fg$analyze_topics(num_topics = as.integer(num_topics)),
+                      list())
+  } else {
+    add_issue("topics", "English stop-word list not applied.")
+    list()
+  }
   tfidf <- if (english_only) {
     capture_component("tfidf", function() fg$analyze_tfidf(), empty_tfidf)
   } else {
     add_issue("tfidf",
-              "Skipped: the stop-word list is English; set language = 'en' to run it.")
+              "English stop-word list not applied.")
     empty_tfidf
   }
   if (!is.data.frame(tfidf) || !nrow(tfidf)) tfidf <- empty_tfidf
@@ -1622,7 +1689,7 @@ analyze_focus_group <- function(focus_group_result,
                       empty_readability)
   } else {
     add_issue("readability",
-              "Skipped: the readability formula is English; set language = 'en' to run it.")
+              "English readability formula not applied.")
     empty_readability
   }
   if (!is.data.frame(readability) || !nrow(readability)) {
@@ -1632,8 +1699,16 @@ analyze_focus_group <- function(focus_group_result,
   themes <- character()
   model_summary <- character()
   if (!is.null(config)) {
-    themes <- .fg_legacy_usage(fg, fg$analyze_themes(config = config, .runner = .runner))
-    model_summary <- .fg_legacy_usage(fg, fg$summarize(config = config, .runner = .runner))
+    # Apply the analysis settings to a copy because stored methods can set
+    # their own limits. Add the call usage to the caller's session.
+    if (inherits(fg, "R6") && "records" %in% names(fg) && !"template_set" %in% names(fg)) {
+      current <- .fg_rebuilt_for_analysis(fg)
+      themes <- .fg_with_group_usage(fg, current$analyze_themes(config = config, .runner = .runner))
+      model_summary <- .fg_with_group_usage(fg, current$summarize(config = config, .runner = .runner))
+    } else {
+      themes <- .fg_legacy_usage(fg, fg$analyze_themes(config = config, .runner = .runner))
+      model_summary <- .fg_legacy_usage(fg, fg$summarize(config = config, .runner = .runner))
+    }
   }
 
   plots <- list()
@@ -1667,6 +1742,10 @@ analyze_focus_group <- function(focus_group_result,
       plots = plots,
       issues = issues
     ),
+    template_set = fg$template_set %||% NA_character_,
+    report_template = if (identical(fg$records$info$source, "transcript")) {
+      fg$prompt_templates$report_transcript_analysis
+    } else fg$prompt_templates$report_analysis,
     class = c("focus_group_analysis", "list")
   )
 }
@@ -1688,34 +1767,32 @@ print.focus_group_analysis <- function(x, ...) {
 
 #' Generate a participant persona from demographics and survey responses
 #'
-#' Renders the persona text for a simulated participant from the demographics
-#' and survey responses the researcher supplied. It states those facts and
-#' nothing more: what a given age, education, place of residence, or survey
-#' answer implies about a person is left to the model, not decided here.
-#' Mapping a demographic label to a fixed disposition is the essentialism a
-#' research instrument should avoid, so the package does not do it.
+#' Generates persona text for a simulated participant from supplied
+#' demographics and survey responses. It states the supplied facts and leaves
+#' their interpretation to the model. The package does not assign a fixed
+#' disposition to a demographic label.
 #'
-#' Both the demographics and the survey responses are rendered in full (every
-#' supplied field), not a fixed subset; fields that are missing or empty are
-#' left out rather than rendered as "NA". Pass survey responses keyed by the
-#' question wording (for survey-file input, `question_wording`, the names of
-#' `survey_vars`, or the variable label is used as the key) so the model sees
-#' the item, not a code name.
+#' The function uses the first value of each field and skips fields whose
+#' first element is missing, blank, or lacks a single value. Name survey
+#' responses with their question wording. For survey files, see
+#' [create_agents_from_survey()].
 #'
 #' @param demographics A named list (or single-row data frame coerced to one) of
 #'   demographic fields, e.g. `list(age = 63, education = "High school",
 #'   region = "South")`. Field names are shown to the model as written.
 #' @param survey_responses Optional named list of survey responses, keyed by the
-#'   question text: `list("Party identification" = "Strong Democrat")`.
+#'   question text, e.g. `list("Party identification" = "Strong Democrat")`.
 #' @param style One of `"labeled"` (default) or `"paragraph"`. `"labeled"` lists
-#'   the demographics and then a Question/Answer block; `"paragraph"` fuses them
-#'   into a single natural paragraph. Defaults to
+#'   the demographics followed by a Question/Answer block; `"paragraph"` combines
+#'   them in a single paragraph. Defaults to
 #'   `getOption("focusgroup.persona_style", "labeled")`.
+#' @param templates A list of prompt text from [get_default_prompt_templates()].
 #' @return Character string with the persona description.
 #'
 #' @keywords internal
 generate_persona <- function(demographics, survey_responses = NULL,
-                             style = getOption("focusgroup.persona_style", "labeled")) {
+                             style = getOption("focusgroup.persona_style", "labeled"),
+                             templates = get_default_prompt_templates()) {
   style <- match.arg(style, c("labeled", "paragraph"))
 
   # Missing and empty fields are absent rather than rendered as "NA", and the
@@ -1729,29 +1806,20 @@ generate_persona <- function(demographics, survey_responses = NULL,
           collapse = "; ")
   } else NULL
 
-  closing <- paste(
-    "Speak from this background as the conversation gives you reason to.",
-    "Stay engaged without dominating; respond to the moderator and to what others say.")
-
-  if (identical(style, "paragraph")) {
-    bits <- c(
-      "You are a participant in a focus group.",
-      if (!is.null(demo_text)) sprintf("Your background: %s.", demo_text),
-      if (length(resp)) sprintf(
-        "On a pre-session questionnaire you said: %s.",
-        paste(sprintf("%s -- %s", names(resp), unlist(resp, use.names = FALSE)),
-              collapse = "; ")),
-      closing)
-    return(paste(bits, collapse = " "))
-  }
-
-  # "labeled" (default): a structured block, reusing the shared renderers.
+  paragraph <- identical(style, "paragraph")
+  background <- if (paragraph) templates$persona_paragraph else templates$persona_background
   bits <- c(
-    "You are a participant in a focus group.",
-    if (!is.null(demo_text)) sprintf("Background: %s.", demo_text),
-    if (length(resp)) format_survey_responses(resp),
-    closing)
-  paste(bits, collapse = "\n")
+    templates$persona_intro,
+    if (!is.null(demo_text)) replace_placeholders(background, list(background = demo_text)),
+    if (length(resp)) {
+      if (paragraph) {
+        answers <- paste(sprintf("%s -- %s", names(resp), unlist(resp, use.names = FALSE)),
+                         collapse = "; ")
+        replace_placeholders(templates$persona_answers, list(answers = answers))
+      } else format_survey_responses(resp, templates)
+    },
+    templates$persona_closing)
+  paste(bits[nzchar(bits)], collapse = if (paragraph) " " else "\n")
 }
 
 # Default missing-value vocabulary for labeled surveys, as regular
@@ -1781,11 +1849,11 @@ generate_persona <- function(demographics, survey_responses = NULL,
 #' Missing-value patterns used by default for survey files
 #'
 #' Returns the regular expressions that [create_agents_from_survey()] uses by
-#' default to recognize value labels marking an answer as missing, such as
-#' "Refused", "Don't know", "Inapplicable", and the labels the ANES and WVS
-#' give their negative missing-data codes ("-3. RESTRICTED", "-6. No post
-#' interview"). Patterns are matched ignoring case. Extend the vector to
-#' match another file's vocabulary.
+#' default to identify value labels for missing answers. Examples include
+#' "Refused", "Don't know", "Inapplicable", and labels for negative missing-data
+#' codes in the ANES and WVS ("-3. RESTRICTED", "-6. No post interview").
+#' Patterns are matched ignoring case. Extend the vector to match labels in
+#' another file.
 #'
 #' @return A character vector of regular expressions.
 #' @seealso [create_agents_from_survey()]
@@ -1869,6 +1937,10 @@ fg_default_na_strings <- function() .fg_default_na_strings
       stop(sprintf("A draw of %d respondents requires at least %d eligible respondents with positive weight; found %d.",
                    n_participants, n_participants, sum(w > 0)), call. = FALSE)
     }
+    if (length(idx) == n_participants) {
+      warning("The draw takes the whole eligible pool. Sampling weights have no effect.",
+              call. = FALSE)
+    }
     total <- sum(w)
     prob <- if (is.finite(total)) w / total else (w / max(w)) / sum(w / max(w))
   }
@@ -1910,76 +1982,73 @@ fg_default_na_strings <- function() .fg_default_na_strings
 #' Create agents from a labeled survey file
 #'
 #' Reads a labeled survey file (Stata `.dta`, SPSS `.sav`, or SAS
-#' `.sas7bdat`) and turns each selected respondent into an `FGAgent` whose
-#' persona states that respondent's demographics and survey answers. Answers
-#' are rendered from the file's own value labels, so the same call works on
-#' ANES, GSS, WVS, or any other labeled file; nothing about a particular
-#' dataset is hard-coded.
+#' `.sas7bdat`) and creates an `FGAgent` for each selected respondent. Each
+#' persona states the respondent's demographics and survey answers. Answers
+#' use the file's own value labels, so the same call works with ANES, GSS,
+#' WVS, or any other labeled file without dataset-specific code.
 #'
-#' Each survey answer is shown under its question: the wording supplied in
-#' `question_wording`, else the variable's label in the file, else the name
-#' given to the variable in `survey_vars`. A label is codebook shorthand
-#' rather than the question asked, so items shown without a wording draw a
-#' warning. Demographic fields are shown under the names given in
-#' `demographic_vars` ("age: 25"), else their labels. The persona draws no
-#' inferences from the answers; it states them and lets the model interpret.
+#' Each survey answer appears under its question wording from
+#' `question_wording`, its variable label in the file, or its name in
+#' `survey_vars`, in that order. Variable labels are codebook shorthand rather
+#' than the questions asked, so items shown without question wording draw a
+#' warning. Demographic fields use the names in `demographic_vars` ("age: 25"),
+#' or their labels otherwise. The persona states the answers without drawing
+#' inferences and leaves their interpretation to the model.
 #'
 #' @param n_participants Integer number of participants (excludes the moderator).
 #' @param survey_path Path to the survey file (`.dta`, `.sav`, or `.sas7bdat`).
 #' @param config An explicit `LLMR::llm_config` for all agents.
-#' @param demographic_vars Variable names (codes) to render as demographics.
-#'   May be a named vector, in which case the names are shown as the field
-#'   labels. If `NULL`, common demographic variables are auto-detected by their
-#'   labels.
-#' @param survey_vars Variable names (codes) to render as survey responses. May
-#'   be named; a name is used as the question only for an item with neither a
-#'   `question_wording` entry nor a label in the file. If `NULL`, labeled
-#'   variables that are not demographics are used, except a case ID, which
-#'   is left out with a message: a variable without value labels whose values
-#'   are whole numbers or codes without spaces and differ in every row, in a
-#'   file of at least 30 rows or under a name or label that reads as an
+#' @param demographic_vars Variable names (codes) to show as demographics.
+#'   May be a named vector; its names are used as field labels. If `NULL`,
+#'   common demographic variables are detected from their labels.
+#' @param survey_vars Variable names (codes) to show as survey responses.
+#'   If named, a name is used as the question only when the item has neither
+#'   a `question_wording` entry nor a label in the file. If `NULL`, the
+#'   function uses labeled variables that are not demographics. It leaves
+#'   out a case ID with a message. A case ID has no value labels; its values
+#'   are whole numbers or codes without spaces and differ in every row. The
+#'   file has at least 30 rows, or the variable's name or label reads as an
 #'   identifier ("id", "case", "respondent", "serial"). A variable whose
 #'   name identifies respondents (`id`, `caseid`, `respondent_id`, `respid`,
 #'   `persona_id`, `uid`, `record_id`, `row_id`, `ResponseId`,
 #'   `participant_id`, `subject_id`, `user_id`, `PROLIFIC_PID`, `workerId`,
 #'   `caseno`, or `QKEY`, in any case and with or without spaces or
-#'   punctuation, as in `ID`, `CaseID`, or `resp_id`) is never rendered.
-#' @param rows Optional row selector restricting the eligible respondents before
-#'   sampling: integer positions of rows in the file, a logical vector with one
-#'   value per row in the file, or a predicate `function(df) -> logical` over the
-#'   demographics frame, whose columns hold the text rendered for each field.
-#'   The selector refers to the file's own rows and
-#'   is applied before respondents without any demographic value are left out;
-#'   a message says how many selected respondents were left out for that
-#'   reason. Positions must be whole numbers within the file. In a logical
-#'   selector or a predicate's result, `NA` counts as not selected, as in
-#'   [subset()], so `function(df) df$age != "18-24"` leaves out respondents
-#'   whose age is missing. A position given more than once selects its
-#'   respondent once.
-#' @param weights Optional sampling weights: a column name in the file, or a
-#'   numeric vector aligned to the file's rows. Used only to weight which
-#'   respondents are drawn; the weight column is not rendered into the
-#'   personas, even when `demographic_vars` or `survey_vars` name it. Weights
-#'   must be nonnegative and finite, with at least one positive; numeric
-#'   values carrying haven value labels are accepted.
-#' @param na_strings Character vector of value-label substrings, matched as
-#'   regular expressions and ignoring case, that mark an answer as missing
-#'   by the rule described under Rendering answers. The default covers common terms ("inapplicable", "missing", "refused",
-#'   "don't know", "not asked", "legitimate skip", "no answer", "not
-#'   applicable", "not available") and the labels the ANES 2024 release gives
-#'   its negative missing-data codes, such as "-3. RESTRICTED", "-6. No post
-#'   interview", "-5. Sufficient partial, breakoff", "-4. Error", "-2. DK/RF in
-#'   V241288 or V241289", and "-2. Open-end responses available in separate
-#'   file". "Error" and "RESTRICTED" count only as a whole label. Pass your own
-#'   vector, or extend [fg_default_na_strings()], to match another file's
-#'   missing-data vocabulary.
+#'   punctuation, as in `ID`, `CaseID`, or `resp_id`) is never shown.
+#' @param rows Optional row selector applied before sampling. Supply integer
+#'   positions of rows in the file, a logical vector with one value per file
+#'   row, or a predicate `function(df) -> logical` applied to the demographics
+#'   frame. Each column of that frame holds the text shown for a field. The
+#'   selector refers to the file's rows and is applied before respondents
+#'   without any demographic value are left out. A message reports how many
+#'   selected respondents were left out for that reason. Positions must be
+#'   whole numbers within the file. In a logical selector or a predicate's
+#'   result, `NA` counts as not selected, as in [subset()]. For example,
+#'   `function(df) df$age != "18-24"` leaves out respondents whose age is
+#'   missing. A repeated position selects its respondent once.
+#' @param weights Optional sampling weights, given as a column name in the
+#'   file or a numeric vector aligned with the file's rows. Weights affect
+#'   which respondents are drawn. The weight column is not shown in personas,
+#'   even when `demographic_vars` or `survey_vars` name it. Weights must be
+#'   nonnegative and finite, with at least one positive; numeric values
+#'   carrying haven value labels are accepted.
+#' @param na_strings Character vector of value-label substrings that mark an
+#'   answer as missing. They are matched as regular expressions, ignoring
+#'   case, under the rule in Rendering answers. The default covers common
+#'   terms ("inapplicable", "missing", "refused", "don't know", "not asked",
+#'   "legitimate skip", "no answer", "not applicable", "not available") and
+#'   the labels the ANES 2024 release gives its negative missing-data codes,
+#'   such as "-3. RESTRICTED", "-6. No post interview", "-5. Sufficient
+#'   partial, breakoff", "-4. Error", "-2. DK/RF in V241288 or V241289",
+#'   and "-2. Open-end responses available in separate file". Supply your own
+#'   patterns or extend [fg_default_na_strings()] to match another file's
+#'   missing-data terms.
 #' @param question_wording Optional named character vector giving the question
 #'   as asked for survey items, keyed by variable name, as in
 #'   `c(V241248 = "Where would you place yourself on abortion?")`. It takes
-#'   precedence over the variable labels and the names of `survey_vars`;
-#'   entries for variables not in `survey_vars` are ignored. An item without
-#'   a wording is shown under its variable label (or, lacking one, its name),
-#'   with a warning that lists such items: a variable label is often codebook
+#'   precedence over variable labels and the names of `survey_vars`; entries
+#'   for variables not in `survey_vars` are ignored. An item without question
+#'   wording is shown under its variable label or, if it has none, its name.
+#'   A warning lists these items because variable labels are often codebook
 #'   shorthand ("PRE: 7pt scale abortion: self-placement") rather than the
 #'   question.
 #' @param value_labels Optional labels that replace or extend the file's value
@@ -1987,125 +2056,124 @@ fg_default_na_strings <- function() .fg_default_na_strings
 #'   named list of named vectors in the form of haven value labels, as in
 #'   `list(V241386 = c("Make all unauthorized immigrants felons and send them
 #'   back to their home country" = 1))`. A supplied label replaces the file's
-#'   label for its code, or labels a code the file leaves unlabeled; use it to
-#'   restore labels the file cut short or to label stray codes. Supplied labels
+#'   label for its code, or labels a code the file leaves unlabeled. It can
+#'   restore labels the file cut short or label stray codes. Supplied labels
 #'   are matched against `na_strings` like the file's own. Entries for
-#'   variables that are not requested are not used, with a warning.
-#' @param scale_template The sentence that states an answer placed on a scale
-#'   whose endpoints alone are labeled (see Rendering answers). The
-#'   placeholders `{lo}` and `{hi}` are the endpoint codes, `{lo_label}` and
-#'   `{hi_label}` their labels, and `{value}` the answer, which every template
-#'   must contain; any other placeholder is an error. The default, "On a scale
+#'   variables that are not requested are ignored, with a warning.
+#' @param scale_template A sentence template for an answer on a scale that
+#'   labels only its endpoints. The placeholders
+#'   `{lo}` and `{hi}` are the endpoint codes, `{lo_label}` and `{hi_label}`
+#'   their labels, and `{value}` the answer, which every template must
+#'   contain. Any other placeholder is an error. The default, "On a scale
 #'   of \{lo\} to \{hi\}, where \{lo\} is \{lo_label\} and \{hi\} is
 #'   \{hi_label\}, you place yourself at \{value\}.", fits self-placement
-#'   items. Give one template for every item, or templates named by variable
-#'   with at most one unnamed template as the default for the rest. Items that
-#'   place someone else or rate a group need their own wording, as in
+#'   items. One template may be used for every item, or templates may be named
+#'   by variable, with at most one unnamed template as the default for the
+#'   rest. Items that place someone else or rate a group need their own
+#'   wording, as in
 #'   `c(V241240 = "On a scale of {lo} to {hi}, where {lo} is {lo_label} and
 #'   {hi} is {hi_label}, your placement of the Democratic candidate is
-#'   {value}.")`. The template used is recorded in the rendering report.
+#'   {value}.")`. The rendering report records the template used.
 #' @param .runner Optional function used instead of live model calls and stored
 #'   on every agent.
 #'
 #' @details
-#' Respondents are drawn without replacement, so a participant is never a
-#' second copy of another. When the selection leaves more eligible respondents
-#' than `n_participants`, that many are sampled, with probability proportional
-#' to `weights` when supplied, and the draw needs at least `n_participants`
-#' respondents with a positive weight. When the selection leaves exactly
-#' `n_participants`, all of them are used, whatever their weights; when it
-#' leaves fewer, the call is refused. The option `focusgroup.seed` makes the
-#' draw reproducible without changing the caller's random-number state.
+#' Respondents are drawn without replacement. When more than `n_participants`
+#' respondents are eligible after selection, each draw uses the relative
+#' weights of those remaining. The draw needs at least `n_participants`
+#' respondents with a positive weight. When exactly `n_participants` are
+#' eligible, all are used and the function warns if weights were supplied.
+#' The call stops if fewer respondents are eligible. The option
+#' `focusgroup.seed` makes the draw reproducible without changing the caller's
+#' random-number state.
 #'
-#' Invalid weights are refused rather than repaired. The call stops when the
-#' named weight column is not in the file, when the weights are not numeric
-#' (a factor, text, or logical values), when their length differs from the
-#' number of rows, when any weight is missing, negative, or not finite, when
-#' no eligible respondent has a positive weight, or when a draw has fewer
-#' respondents with a positive weight than participants to fill. The error
-#' names the column or the offending rows.
+#' The call stops if the named weight column is absent, the weights are not
+#' numeric (a factor, text, or logical values), their length differs from the
+#' number of rows, any weight is missing, negative, or not finite, no eligible
+#' respondent has a positive weight, or a draw has fewer respondents with a
+#' positive weight than participants to fill. The error names the column or
+#' offending rows.
 #'
 #' @section Rendering answers:
-#' An answer in a variable with value labels is rendered by the first of the
-#' following rules that applies, and the rule used is recorded in the
-#' rendering report described under Value.
+#' The first applicable rule below determines how an answer in a variable
+#' with value labels is shown. The rendering report described under Value
+#' records the rule used.
 #'
 #' * A code with a value label is shown as its label, without a leading code
-#'   of zero or above such as "1. ". A missing-data label, as described
-#'   below, marks a missing value, and the answer is left out. Two kinds of
-#'   label from the
-#'   file are shown but flagged, with a warning naming the variable and code:
-#'   a label exactly 80 characters long, since some releases, the ANES 2024
-#'   Stata file among them, cut longer labels at that length; and the label
-#'   of a negative code that does not match `na_strings`, shown with its
-#'   code, since the ANES and WVS releases use negative codes for missing
-#'   data. Extend `na_strings` to leave the latter out.
-#' * A number without a label that lies between the two labeled endpoints of
-#'   a scale is shown on that scale, in the sentence given by
-#'   `scale_template`: "On a scale of 1 to 7, where 1 is Government should
-#'   provide many fewer services and 7 is Government should provide many more
-#'   services, you place yourself at 5." The endpoints are the nearest labeled
-#'   codes on either side of the answer, and they must be the only labels of
-#'   the scale: no other label may lie below the lower endpoint, and labels
-#'   above the upper endpoint must lie more than the scale's width beyond it.
-#'   An off-scale code such as "99. Haven't thought much about this" after a
-#'   1 to 7 scale is therefore not an endpoint, while a labeled midpoint, as
-#'   in a 0 to 10 scale labeled at 0, 5, and 10, rules out the scale form.
-#'   Negative codes below a scale that starts at zero or above are taken for
-#'   missing-data codes. Missing-data labels are never endpoints, a
-#'   scale with a negative endpoint must be centered on zero, and top or
-#'   bottom codes such as "89 or older" do not make a scale.
+#'   of zero or above such as "1. ". A missing-data label, as described below,
+#'   marks a missing value, and the answer is left out. The function warns
+#'   and names the variable and code for two kinds of label from the file.
+#'   A label exactly 80 characters long is flagged because some releases,
+#'   including the ANES 2024 Stata file, cut longer labels at that length.
+#'   A label for a negative code that does not match `na_strings` is shown
+#'   as text. The function flags it unless it comes from `value_labels`.
+#'   The ANES and WVS releases use negative codes for missing data. Extend
+#'   `na_strings` to leave out their missing-data labels.
+#' * A number without a label between the two labeled endpoints of a scale
+#'   is shown on that scale, using `scale_template`: "On a scale of 1 to 7,
+#'   where 1 is Government should provide many fewer services and 7 is
+#'   Government should provide many more services, you place yourself at 5."
+#'   The endpoints are the nearest labeled codes on either side of the
+#'   answer. They must be the only labels of the scale. Labels below a nonnegative
+#'   lower endpoint are allowed only for negative codes. Labels below a negative
+#'   lower endpoint rule out the scale. Labels above the upper endpoint must
+#'   lie more than the scale's width beyond it. An off-scale code such as
+#'   "99. Haven't thought much about this" after a 1 to 7 scale is therefore
+#'   not an endpoint. A labeled midpoint, as in a 0 to 10 scale labeled at
+#'   0, 5, and 10, rules out the scale form. Negative codes below a scale
+#'   that starts at zero or above are treated as missing-data codes.
+#'   Missing-data labels are never endpoints. A scale with a negative
+#'   endpoint must be centered on zero. Top or bottom codes such as "89 or
+#'   older" do not make a scale.
 #' * A negative number without a label that is not a point on a scale is
-#'   taken for a missing-data code, as negative codes are in the ANES and WVS
-#'   releases, and left out, with a warning. Label it in `value_labels` if it
-#'   is an answer.
+#'   treated as a missing-data code and left out, with a warning. The ANES
+#'   and WVS releases use negative codes for missing data. If it is an answer,
+#'   its label can be supplied in `value_labels`.
 #' * A number without a label in a variable that holds numbers is shown as
 #'   the number, as in "age: 25". A variable holds numbers when the file
 #'   labels at most one of its substantive codes of zero or above, such as
 #'   the top code "80. Eighty years old or older", or labels only top and
 #'   bottom codes.
 #' * Any other code without a label is shown as the code, with a warning
-#'   naming the variable and code. Supply its label in `value_labels`.
+#'   naming the variable and code. Its label can be supplied in `value_labels`.
 #'
 #' A variable without value labels is shown as stored, with numbers written
-#' out in full ("100000"). An empty value is left out, and so is a value that
-#' is a missing-data label.
+#' out in full ("100000"). Empty values and missing-data labels are left out.
 #'
-#' One rule decides whether a value label, or a text value of a variable
-#' without value labels, is a missing-data label. It is one when it matches
-#' `na_strings` and either carries a missing-data code or says nothing but
-#' the matched wording. A missing-data code is a negative code or one of 90
-#' and above: the labeled code of a value label, or else a code that leads
-#' the text, as in "-9. Refused", "-9 Refused", "\[-8\] Don't know",
-#' "(-8) Don't know", "97: Refused", and "98 - Don't know". A text says
-#' nothing but the matched wording when no word remains once its leading
-#' code, interviewer markers ("\{VOL\}", "(VOL)"), parenthetical and bracketed
+#' A value label, or a text value of a variable without value labels, is a
+#' missing-data label if it matches `na_strings` and either carries a
+#' missing-data code or says nothing beyond the matched wording. A
+#' missing-data code is a negative code or one of 90 and above. It is the
+#' labeled code of a value label or a code at the start of the text, as in
+#' "-9. Refused", "-9 Refused", "\[-8\] Don't know", "(-8) Don't know",
+#' "97: Refused", and "98 - Don't know". A text says nothing beyond the
+#' matched wording if no word remains after removing its leading code,
+#' interviewer markers ("\{VOL\}", "(VOL)"), parenthetical and bracketed
 #' asides, the matched wording, and filler words such as "I", "to",
-#' "answer", and "in survey" are taken out: "Refused to answer", "I don't
+#' "answer", and "in survey". For example, "Refused to answer", "I don't
 #' know", "Don't know/Refused (VOL.)", "Not asked in survey", and "9.
-#' Missing" are missing-data labels. Answers that use such words are kept,
-#' with a substantive code or without one: "2. Refused to take sides",
-#' "Missing the old system", "My landlord refused to fix the heat".
+#' Missing" are missing-data labels. Answers that use such words are kept
+#' when they include other wording and have a substantive code or no code.
+#' Examples include "2. Refused to take sides" and "Missing the old system".
 #'
-#' Answers left out as missing values are announced in a message. Requested
-#' variables that are not in the file are left out of every persona, and a
-#' variable requested more than once is rendered once, each with a warning.
+#' A message announces answers left out as missing values. Requested
+#' variables absent from the file are left out of every persona, and a
+#' variable requested more than once is shown once, each with a warning.
 #' When two variables would be shown under the same text, each is shown with
-#' its variable name appended, with a warning. A variable label exactly 80
-#' characters long shown as a question or field name is also named in a
-#' warning.
+#' its variable name appended, with a warning. A warning also names a variable
+#' label exactly 80 characters long shown as a question or field name.
 #'
 #' @return A named list of `FGAgent` objects (participants + moderator), keyed
-#'   by agent ID. Two attributes record which respondents were drawn. The
-#'   `source_rows` attribute is an integer vector of their row positions in the
-#'   file, named by participant ID. When the file has columns whose names
-#'   identify respondents (as described for `survey_vars`), the `source_ids`
-#'   attribute is a data frame of those columns for the drawn respondents,
-#'   with participant IDs as row names. The moderator appears in neither. A third attribute,
-#'   `rendering_report`, records for each participant and each requested field
-#'   and item the text shown or the reason it was left out; read it with
+#'   by agent ID. Two attributes record the respondents drawn. `source_rows`
+#'   is an integer vector of their row positions in the file, named by
+#'   participant ID. When the file has columns whose names identify
+#'   respondents (as described for `survey_vars`), `source_ids` is a data frame
+#'   of those columns for the drawn respondents, with participant IDs as row
+#'   names. Neither includes the moderator. A third attribute,
+#'   `rendering_report`, records the text shown or the reason it was left out
+#'   for each participant and each requested field and item; see
 #'   [persona_rendering_report()]. Subsetting the list drops the attributes,
-#'   so read them from the list as returned.
+#'   so read them from the returned list.
 #' @seealso [create_agents_from_data()] for an in-memory data frame,
 #'   [persona_rendering_report()] for the record of each persona, and
 #'   [anes_2024_personas] for a ready-made example.
@@ -2127,7 +2195,8 @@ fg_default_na_strings <- function() .fg_default_na_strings
 #'   config = LLMR::llm_config("groq", "openai/gpt-oss-20b",
 #'                             api_key = LLMR::llm_api_key_env("GROQ_API_KEY")),
 #'   demographic_vars = c(age = "age"),
-#'   survey_vars = c("Party identification" = "pid"),
+#'   survey_vars = "pid",
+#'   question_wording = c(pid = "Which party do you identify with?"),
 #'   rows = function(df) df$age != "18-24"
 #' )
 #' agents$P1$persona_description
@@ -2171,7 +2240,7 @@ create_agents_from_survey <- function(n_participants,
   # Demographics: explicit, else auto-detect common fields by label.
   if (is.null(demographic_vars)) {
     pick1 <- function(p) { hit <- detect_by_label(p); if (length(hit)) hit[[1]] else NA_character_ }
-    demographic_vars <- c(age = pick1("age"), gender = pick1(c("sex", "gender")),
+    demographic_vars <- c(age = pick1("\\bage\\b"), gender = pick1(c("sex", "gender")),
                           education = pick1("educ"), race = pick1("race"),
                           income = pick1("income"))
     demographic_vars <- demographic_vars[!is.na(demographic_vars)]
@@ -2480,88 +2549,93 @@ create_agents_from_survey <- function(n_participants,
 
 #' Create agents from an in-memory data frame of respondents
 #'
-#' Like [create_agents_from_survey()] but starting from a data frame already in
-#' memory (for example [anes_2024_personas]). Demographic columns are
-#' rendered as background; the remaining columns are rendered as survey responses,
-#' keyed by their question wording when the frame carries a `dictionary` attribute
-#' (see [LLMR::llm_persona_split()]), else by their column names. A frame
-#' taken from [anes_2024_personas] by base subsetting (`[`, [subset()]),
-#' which drops the attributes, has its dictionary and demographic fields
-#' restored from the package's copy when every column is one of the
-#' dataset's, with a message. Columns whose
-#' names identify respondents (`id`, `caseid`, `respondent_id`, `respid`,
-#' `persona_id`, `uid`, `record_id`, `row_id`, `ResponseId`,
+#' Creates agents like [create_agents_from_survey()], using a data frame in
+#' memory (for example, [anes_2024_personas]). Demographic columns are shown
+#' as background; the remaining columns are shown as survey responses. If the
+#' frame has a `dictionary` attribute (see [LLMR::llm_persona_split()]),
+#' the function uses its question text wherever the dictionary lists a column.
+#' It uses column names for other fields. For a subset of [anes_2024_personas]
+#' without its dictionary, the function can restore the dictionary and
+#' demographic fields from the package's copy.
+#'
+#' Columns whose names identify respondents (`id`, `caseid`, `respondent_id`,
+#' `respid`, `persona_id`, `uid`, `record_id`, `row_id`, `ResponseId`,
 #' `participant_id`, `subject_id`, `user_id`, `PROLIFIC_PID`, `workerId`,
 #' `caseno`, or `QKEY`, in any case and with or without spaces or
-#' punctuation, as in `ID`, `CaseID`, or `resp_id`) are not rendered: they are kept in the `source_ids` attribute
-#' and listed in the rendering report as dropped. The same holds for those
-#' columns in a data frame given to [create_agents()].
+#' punctuation, as in `ID`, `CaseID`, or `resp_id`) are not shown in personas.
+#' They are kept in the `source_ids` attribute and listed as dropped in the
+#' rendering report for respondent data. [create_agents()] keeps supplied
+#' identifiers in the agent's data fields. A column named in `weights` stays
+#' out of the persona. The function also skips `ideology_score` when selecting
+#' survey items.
 #'
-#' Values are rendered according to their column:
-#' * A column with value labels (class `haven_labelled`, as
-#'   [haven::read_dta()] and [haven::read_sav()] return them) is rendered by
-#'   the rules described under Rendering answers in
-#'   [create_agents_from_survey()]: a code is shown as its label; a number
-#'   between the labeled endpoints of a scale is shown in the sentence of
-#'   `scale_template`; a missing-data label and a negative code without a
-#'   label are left out; and a field that holds numbers is shown
-#'   as numbers. The same warnings are given, and the answers read as they
-#'   do when the same data are read from a file by
-#'   [create_agents_from_survey()]. SPSS user-defined missing values, which
-#'   [haven::read_sav()] keeps with `user_na = TRUE`, are left out.
-#' * Text and factor values are shown as given, except missing-data labels,
-#'   decided by the rule that decides value labels (see Rendering answers in
-#'   [create_agents_from_survey()]). A value is one when it matches
-#'   `na_strings` and starts with a negative code or one of 90 and above
-#'   ("-9. Refused", "\[-9\] Refused" as [haven::as_factor()] writes it with
-#'   `levels = "both"`, "97. Refused"), or when it says nothing but the
-#'   matched wording ("Refused to answer", "I don't know", "Don't know
+#' Values are shown according to their column:
+#' * A column with value labels (class `haven_labelled`, as returned by
+#'   [haven::read_dta()] and [haven::read_sav()]) follows the rules under
+#'   Rendering answers in [create_agents_from_survey()]. A code is shown as
+#'   its label; a number between labeled endpoints of a scale uses the
+#'   sentence in `scale_template`; missing-data labels and negative codes
+#'   without labels are left out; and fields that hold numbers are shown as
+#'   numbers. The same warnings are given, and the answers read as they do
+#'   when the same data are read from a file by [create_agents_from_survey()].
+#'   SPSS user-defined missing values, which [haven::read_sav()] keeps with
+#'   `user_na = TRUE`, are left out.
+#' * Text and factor values are shown as given, except missing-data labels.
+#'   These follow the same rule as value labels (see Rendering answers in
+#'   [create_agents_from_survey()]). A value is a missing-data label if it
+#'   matches `na_strings` and starts with a negative code or one of 90 and
+#'   above ("-9. Refused", "\[-9\] Refused" as [haven::as_factor()] writes
+#'   it with `levels = "both"`, "97. Refused"), or if it says nothing beyond
+#'   the matched wording ("Refused to answer", "I don't know", "Don't know
 #'   (VOL)"). Answers that use such words ("I keep missing the bus", "My
-#'   landlord refused to fix the heat", "2. Refused to take sides") are
-#'   kept.
+#'   landlord refused to fix the heat", "2. Refused to take sides") are kept.
 #' * Numbers are shown in full ("100000"); `na_strings` does not apply to them.
 #'
-#' Every value left out is recorded in the rendering report with its reason,
-#' and those left out as missing-data labels or codes are announced in a
-#' message naming the columns. An `NA` is left out without a message.
+#' The rendering report records every value left out and its reason. A message
+#' names the columns with missing-data labels or codes left out. An `NA` is
+#' left out without a message.
 #'
-#' A frame of class `silicon_panel`, or a frame with both `persona` and
+#' A frame of class `silicon_panel`, or one with both `persona` and
 #' `persona_id` columns, is treated as a pre-rendered persona panel. Its
 #' `persona` text becomes each participant's direct persona description;
-#' `persona` and `persona_id` are not rendered as survey answers. This bridge
-#' uses the frame's structure and does not require LLMRpanel.
+#' `persona` and `persona_id` are not shown as survey answers. LLMRpanel is
+#' not required.
 #'
 #' @param data A data frame, one respondent per row.
 #' @param n_participants Integer number of participants (excludes the moderator).
 #' @param config An explicit `LLMR::llm_config` for all agents.
 #' @param demographic_cols Character vector of columns to render as demographics.
-#'   Defaults to the `data`'s `"demographic_fields"` attribute when present, else
-#'   a small set of common demographic column names found in `data`.
+#'   Defaults to the `data`'s `"demographic_fields"` attribute when present,
+#'   or a small set of common demographic column names found in `data`.
 #' @param rows,weights See [create_agents_from_survey()]. Here `rows` refers to
-#'   the rows of `data`, and a predicate receives the demographics frame with
-#'   its columns relabeled as they appear in the personas and holding the
-#'   text rendered for each field. Integer positions are kept in the order
-#'   given.
+#'   the rows of `data`, and a predicate receives a demographics frame. Its
+#'   columns are named as they appear in the personas and contain the text
+#'   shown for each field. Integer positions are kept in the order given.
 #' @param na_strings Character vector of regular expressions, matched ignoring
 #'   case, that mark a text or factor value, or a value label, as missing, as
 #'   in [create_agents_from_survey()]. The default is
-#'   [fg_default_na_strings()]; `character()` leaves out only `NA` and empty
-#'   values.
+#'   [fg_default_na_strings()]; `character()` disables pattern matching.
+#'   The other missing-value rules still apply.
 #' @param scale_template The sentence that states an answer on a scale whose
 #'   endpoints alone are labeled, for columns with value labels; see
 #'   [create_agents_from_survey()]. Templates are named by column.
 #' @param .runner Optional function used instead of live model calls and stored
 #'   on every agent.
 #' @details
-#' Sampling and the validation of `weights` follow
-#' [create_agents_from_survey()].
+#' The draw samples without replacement. At each draw a respondent's
+#' chance of selection is proportional to their weight among the remaining
+#' respondents. A respondent's chance of appearing in the sample can be lower
+#' than their share of the eligible weight multiplied by `n_participants`.
+#' Weights have no effect when the sample includes all eligible respondents.
+#' The function warns if you supply weights for that sample.
+#' [create_agents_from_survey()] describes how the function checks weights.
 #'
 #' @return A named list of `FGAgent` objects (participants + moderator), keyed
 #'   by agent ID, with the `source_rows` and `source_ids` attributes described
 #'   in [create_agents_from_survey()]; here the positions refer to the rows of
 #'   `data`. Unless the frame is a pre-rendered persona panel, the list also
 #'   carries a `rendering_report` attribute recording, for each participant
-#'   and column, the value shown or that it was missing; see
+#'   and rendered field, the value shown or the reason it was left out; see
 #'   [persona_rendering_report()].
 #' @examples
 #' cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
@@ -2627,9 +2701,7 @@ create_agents_from_data <- function(data, n_participants, config,
             "for them are not used: ", paste(unused, collapse = ", "), ".", call. = FALSE)
   }
 
-  # Render with the human question wording, not the tidy column handle, when the
-  # data carries a dictionary (handle -> question). Handles stay the column names
-  # so dplyr select()/filter() work; the persona text reads naturally.
+  # A dictionary maps column names to the questions shown in the persona.
   dict <- attr(data, "dictionary")
   relabel <- function(cols) {
     if (is.null(dict) || !all(c("handle", "question") %in% names(dict))) return(cols)

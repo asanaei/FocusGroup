@@ -9,16 +9,13 @@ most analyses run through \code{\link[=run_focus_group]{run_focus_group()}}, whi
 returns one. Construction alone makes no model call.
 }
 \description{
-Main R6 class for managing and running a focus group simulation.
-It orchestrates the simulation through distinct phases (Opening, Icebreaker,
-Engagement, Exploration, Closing) guided by a question script, manages agent
-interactions via a turn-taking flow, and provides methods for analysis and
-visualization of the conversation.
+A \code{FocusGroup} object runs a moderator guide and stores the discussion.
+It also provides methods for analyzing and plotting the transcript.
 }
 \details{
-The group's token fields count every model call made on its behalf: the
-moderator's and participants' turns with their retries, desire scores,
-interim and final summaries, and model analyses run later, such as
+The group's token fields count every model call made on its behalf,
+including moderator and participant turns and retries, desire scores,
+interim and final summaries, and later model analyses such as
 \code{analyze_themes()}. \code{\link[=run_focus_group]{run_focus_group()}} describes how unreported usage is
 handled. A transcript imported with \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} adds
 no calls. Objects saved by FocusGroup 0.5.2 and earlier lack
@@ -27,29 +24,28 @@ no calls. Objects saved by FocusGroup 0.5.2 and earlier lack
 A session run by \code{\link[=run_focus_group]{run_focus_group()}} carries a \code{session_status} attribute,
 a list with \code{complete} and \code{failure} as in that function's \code{metadata}.
 
-Every prompt shows the agents under their handles, never under their IDs:
-the participants' turns, the moderator's lines, desire scores, probes, and
-the interim summary that stands in for messages the prompt window no
-longer holds. The researcher's records, the log and the routing record
-among them, keep the IDs. Each participant's system message names its
-handle ("In this discussion you are P3.").
+Participants and the moderator see each other's handles. The log
+and routing records keep the agent IDs. The final summary request
+includes IDs when they differ from handles. A participant learns
+its handle in the system message or at the start of a flat message.
 
 The moderator calls on silent participants at the guide items given by
-\code{call_on_silent}. When the discussion of such an item ends, each
-participant who has not spoken since the previous call-on point (or the
-start of the session) is asked, in roster order, by the line in
-\code{call_on_text}, delivered as written with no model call; the participant
-then answers, without a desire score, and the routing record gives the
-turn the rule \code{"called_on"}. With the default guide of
+\code{call_on_silent}. At the end of each such item's discussion, the moderator
+calls on each participant who has not spoken since the previous call-on
+point (or the start of the session). Participants are called in roster
+order, using the line in \code{call_on_text} as written, without a model call.
+Each participant then answers without a desire score, and the routing
+record gives the turn the rule \code{"called_on"}. With the default guide of
 \code{\link[=run_focus_group]{run_focus_group()}} the points are items 2, 4, and 7. Krueger (2002)
 describes the opening question of a focus group as a round robin; the
 first point gives every participant a turn early in the session.
 
-A moderator line whose last question opens or closes with one
-participant's handle ("P3, do you agree?", "P3: what do you think?",
-"Could you say more, P3?"), or is a short follow-up naming one ("And
-P3?", "What about P3?", "How about P3?"), and does not also ask the
-group, gives that participant the next turn, with the rule \code{"addressed"}.
+A moderator line gives a participant the next turn with the rule
+\code{"addressed"} if its last question opens or closes with that participant's
+handle ("P3, do you agree?", "P3: what do you think?", "Could you say
+more, P3?"), or if it is a short follow-up naming the participant ("And
+P3?", "What about P3?", "How about P3?"). The line must not also ask the
+group.
 }
 \examples{
 cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
@@ -71,136 +67,148 @@ Krueger, R. A. (2002). \emph{Designing and Conducting Focus Group
 Interviews}. University of Minnesota.
 }
 \section{Public fields}{
-\if{html}{\out{<div class="r6-fields">}}
-\describe{
-\item{\code{topic}}{Character. The main topic of the focus group discussion.}
+  \if{html}{\out{<div class="r6-fields">}}
+  \describe{
+    \item{\code{topic}}{Character. The main topic of the focus group discussion.}
 
-\item{\code{purpose}}{Character. The primary purpose or research objective of conducting the focus group.}
+    \item{\code{purpose}}{Character. The primary purpose or research objective of the
+focus group.}
 
-\item{\code{agents}}{Named list. A list of \code{FGAgent} objects participating in the simulation, indexed by their IDs.}
+    \item{\code{agents}}{A named list of session-owned copies of the supplied agents,
+indexed by their IDs. The turn-taking flow uses these copies too.}
 
-\item{\code{moderator_id}}{Character. The ID of the agent designated as the moderator.}
+    \item{\code{moderator_id}}{Character. The ID of the agent designated as moderator.}
 
-\item{\code{conversation_log}}{List. A chronological log of all messages. Each message is a list
-that includes at least \code{message_id}, \code{round}, \code{item}, \code{speaker_id},
-\code{handle}, \code{is_moderator}, \code{text}, \code{timestamp}, \code{phase}, and \code{metadata},
-along with call metadata: \code{response_id}, \code{finish_reason}, \code{sent_tokens},
-\code{rec_tokens}, \code{total_tokens}, \code{duration_s}, \code{provider}, and \code{model}.
-\code{message_id} is unique message order; moderator and participant messages
-from one moderator cycle share \code{round}, and \code{item} is the guide item the
-message belongs to (0 for the roster row). \code{speaker_id} is the agent ID
-and \code{handle} the label the agents saw.}
+    \item{\code{conversation_log}}{List. A chronological log of all messages. Each
+message is a list that includes at least \code{message_id}, \code{round}, \code{item},
+\code{speaker_id}, \code{handle}, \code{is_moderator}, \code{text}, \code{timestamp}, \code{phase},
+and \code{metadata}, along with the call metadata \code{response_id},
+\code{finish_reason}, \code{sent_tokens}, \code{rec_tokens}, \code{total_tokens}, \code{duration_s},
+\code{provider}, and \code{model}. \code{message_id} is unique message order; moderator
+and participant messages from one moderator cycle share \code{round}, and
+\code{item} is the guide item the message belongs to (0 for the roster row).
+\code{speaker_id} is the agent ID and \code{handle} is the label the agents saw.}
 
-\item{\code{handles}}{Named character vector. The label under which each agent
+    \item{\code{handles}}{Named character vector. The label under which each agent
 appears to the other agents, named by agent ID; see the \code{handles}
 argument of \code{new()}.}
 
-\item{\code{call_on_silent}}{List. The guide items at which the moderator calls on
-the participants who have not spoken, as \code{points} (the name of each
-point: \code{"opening"}, \code{"midpoint"}, \code{"end"}, or \code{"item:<k>"}) and \code{items}
-(the item numbers). Both are empty when call-ons are off.}
+    \item{\code{call_on_silent}}{List. The guide items at which the moderator calls on
+participants who have not spoken, as \code{points} (the name of each point:
+\code{"opening"}, \code{"midpoint"}, \code{"end"}, or \code{"item:<k>"}) and \code{items} (the
+item numbers). Both are empty when call-ons are off.}
 
-\item{\code{call_on_text}}{Character. The moderator's call-on line;
+    \item{\code{call_on_text}}{Character. The moderator's call-on line;
 \code{{participant}} is replaced by the participant's handle.}
 
-\item{\code{turn_taking_flow}}{A \code{ConversationFlow} object dictating participant turn-taking.}
+    \item{\code{turn_taking_flow}}{A \code{ConversationFlow} object controlling participant
+turn-taking.}
 
-\item{\code{prompt_templates}}{List. Holds prompt templates for agent/moderator actions.}
+    \item{\code{prompt_templates}}{List. Prompt templates for agent and moderator actions.}
 
-\item{\code{question_script}}{List. A structured list defining phases and specific questions/actions for the moderator.
-Each element is a list with \code{phase} (e.g., "opening", "icebreaker_question") and optionally \code{text} (for specific questions).}
+    \item{\code{question_script}}{List. A structured list of moderator phases and
+questions or actions. Each element is a list with \code{phase} (e.g., "opening",
+"icebreaker_question") and optionally \code{text} (for specific questions).}
 
-\item{\code{current_question_text}}{Character. Text of the current question being discussed.}
+    \item{\code{current_question_text}}{Character. Text of the current question.}
 
-\item{\code{current_conversation_summary}}{Character. An LLM-generated summary of earlier parts of the conversation,
-used for managing context length in prompts.}
+    \item{\code{current_conversation_summary}}{Character. An LLM-generated summary of
+messages outside the prompt window.}
 
-\item{\code{final_summary}}{Character. Final LLM-generated summary from the most recent simulation run.}
+    \item{\code{final_summary}}{Character. Final LLM-generated summary from the most
+recent simulation run.}
 
-\item{\code{message_mode}}{Character. The message construction used by the most recent
-\code{run_simulation()} ("roleflip" or "flat"), recorded so a saved object can be
-replayed (e.g. in the GUI continuation experiment) with the same construction.}
+    \item{\code{message_mode}}{Character. The message construction used by the most
+recent \code{run_simulation()} ("roleflip" or "flat"). A saved object can be
+replayed with the same construction, e.g. in the GUI continuation experiment.}
 
-\item{\code{admin_config}}{An \code{llm_config} object for group-level model tasks.}
+    \item{\code{admin_config}}{An \code{llm_config} object for group-level model tasks.}
 
-\item{\code{max_tokens_utterance}}{Integer. Default max tokens for participant utterances.}
+    \item{\code{max_tokens_utterance}}{Optional token limit for participant utterances.}
 
-\item{\code{max_tokens_moderator}}{Integer. Default max tokens for moderator utterances.}
+    \item{\code{max_tokens_moderator}}{Optional token limit for moderator utterances.}
 
-\item{\code{max_tokens_desire}}{Integer. Default max tokens for desire-to-talk queries.}
+    \item{\code{max_tokens_desire}}{Optional token limit for desire-to-talk queries.}
 
-\item{\code{max_tokens_desire_retry}}{Integer. Max tokens for the one retry of a
+    \item{\code{max_tokens_desire_retry}}{Integer. Max tokens for the one retry of a
 desire query whose reply was empty or cut off.}
 
-\item{\code{max_tokens_summary}}{Integer. Max tokens for the final summary.}
+    \item{\code{max_tokens_summary}}{Integer. Max tokens for the final summary.}
 
-\item{\code{max_tokens_interim_summary}}{Integer. Max tokens for an interim summary.}
+    \item{\code{max_tokens_interim_summary}}{Integer. Max tokens for an interim summary.}
 
-\item{\code{max_tokens_probe}}{Integer or \code{NULL}. Max tokens for a probe answer;
-\code{NULL} uses the agent configuration's limit, or 300 when it sets none.}
+    \item{\code{max_tokens_probe}}{Integer or \code{NULL}. Max tokens for a probe answer;
+\code{NULL} uses only a limit in the configuration.}
 
-\item{\code{reasoning_effort}}{\code{NULL}, one reasoning-effort setting for every call
+    \item{\code{reasoning_effort}}{\code{NULL}, one reasoning-effort setting for every call
 type, or a named list of settings by call type (\code{"moderator"},
-\code{"participant"}, \code{"desire"}, \code{"summary"}, \code{"probe"}). A setting is written
-over the configuration's \code{reasoning_effort} for those calls; \code{NULL} leaves
-the configurations as they are.}
+\code{"participant"}, \code{"desire"}, \code{"summary"}, \code{"probe"}). A setting overrides
+the configuration's \code{reasoning_effort} for those calls; \code{NULL} leaves
+the configurations unchanged.}
 
-\item{\code{max_participant_responses}}{Integer. Maximum number of participant exchanges per round before the moderator can intervene. Can also be set globally via \code{options(focusgroup.max_participant_responses = N)}.}
+    \item{\code{max_participant_responses}}{Integer. Maximum number of participant
+exchanges per round before the moderator can intervene. Can also be set
+globally via \code{options(focusgroup.max_participant_responses = N)}.}
 
-\item{\code{total_tokens_sent}}{Numeric. Tokens sent across all LLM calls in the
+    \item{\code{total_tokens_sent}}{Numeric. Tokens sent across all LLM calls in the
 group, as reported; calls that reported no count add nothing.}
 
-\item{\code{total_tokens_received}}{Numeric. Tokens received across all LLM calls,
+    \item{\code{total_tokens_received}}{Numeric. Tokens received across all LLM calls,
 as reported.}
 
-\item{\code{total_tokens}}{Numeric. Total tokens across all LLM calls: each call's
-reported total, or its sent and received counts when it reported no total.}
+    \item{\code{total_tokens}}{Numeric. Total tokens across all LLM calls, using each
+call's reported total or, if absent, its sent and received counts.}
 
-\item{\code{calls_usage_unknown}}{Numeric. Number of calls whose usage was
-incomplete, so that the three token fields are lower bounds when it is
-positive; \code{NA} when that number cannot be determined, as after a call that
-raised an error.}
+    \item{\code{calls_usage_unknown}}{Numeric. Number of calls with incomplete usage.
+When positive, the three token fields are lower bounds. \code{NA} when the
+number cannot be determined, as after a call that raised an error.}
 
-\item{\code{records}}{List. The record of the most recent session: \code{calls}, one
-entry per model call the session made; \code{routing}, one entry per speaker
-selection; \code{probes} and \code{injections}, described in \code{\link[=run_focus_group]{run_focus_group()}};
-and \code{info}, the versions, standing rules, and settings in force when the
+    \item{\code{records}}{List. The record of the most recent session. \code{calls} has one
+entry per model call, and \code{routing} has one entry per speaker selection.
+\code{probes} and \code{injections} are described in \code{\link[=run_focus_group]{run_focus_group()}}. \code{info}
+contains the versions, standing rules, and settings in force when the
 session started. \code{\link[=run_focus_group]{run_focus_group()}} returns the first four as data
-frames. Objects saved by FocusGroup 0.5.3 and earlier lack it.}
-}
-\if{html}{\out{</div>}}
+frames. Objects saved by FocusGroup 0.5.3 and earlier lack this field.}
+
+    \item{\code{template_set}}{The name of the set, or "custom" for replacements.}
+
+    \item{\code{context_limit}}{The estimated token limit for conversation history.}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-FocusGroup-new}{\code{FocusGroup$new()}}
-\item \href{#method-FocusGroup-run_simulation}{\code{FocusGroup$run_simulation()}}
-\item \href{#method-FocusGroup-run_arms}{\code{FocusGroup$run_arms()}}
-\item \href{#method-FocusGroup-summarize}{\code{FocusGroup$summarize()}}
-\item \href{#method-FocusGroup-analyze}{\code{FocusGroup$analyze()}}
-\item \href{#method-FocusGroup-analyze_topics}{\code{FocusGroup$analyze_topics()}}
-\item \href{#method-FocusGroup-analyze_tfidf}{\code{FocusGroup$analyze_tfidf()}}
-\item \href{#method-FocusGroup-analyze_readability}{\code{FocusGroup$analyze_readability()}}
-\item \href{#method-FocusGroup-analyze_themes}{\code{FocusGroup$analyze_themes()}}
-\item \href{#method-FocusGroup-analyze_statistics}{\code{FocusGroup$analyze_statistics()}}
-\item \href{#method-FocusGroup-analyze_participation_balance}{\code{FocusGroup$analyze_participation_balance()}}
-\item \href{#method-FocusGroup-analyze_response_patterns}{\code{FocusGroup$analyze_response_patterns()}}
-\item \href{#method-FocusGroup-analyze_question_patterns}{\code{FocusGroup$analyze_question_patterns()}}
-\item \href{#method-FocusGroup-analyze_key_phrases}{\code{FocusGroup$analyze_key_phrases()}}
-\item \href{#method-FocusGroup-plot_participation_timeline}{\code{FocusGroup$plot_participation_timeline()}}
-\item \href{#method-FocusGroup-plot_word_count_distribution}{\code{FocusGroup$plot_word_count_distribution()}}
-\item \href{#method-FocusGroup-plot_participation_by_agent}{\code{FocusGroup$plot_participation_by_agent()}}
-\item \href{#method-FocusGroup-plot_message_length_timeline}{\code{FocusGroup$plot_message_length_timeline()}}
-\item \href{#method-FocusGroup-clone}{\code{FocusGroup$clone()}}
-}
+  \itemize{
+    \item \href{#method-FocusGroup-initialize}{\code{FocusGroup$new()}}
+    \item \href{#method-FocusGroup-run_simulation}{\code{FocusGroup$run_simulation()}}
+    \item \href{#method-FocusGroup-turn_step}{\code{FocusGroup$turn_step()}}
+    \item \href{#method-FocusGroup-run_arms}{\code{FocusGroup$run_arms()}}
+    \item \href{#method-FocusGroup-summarize}{\code{FocusGroup$summarize()}}
+    \item \href{#method-FocusGroup-analyze}{\code{FocusGroup$analyze()}}
+    \item \href{#method-FocusGroup-analyze_topics}{\code{FocusGroup$analyze_topics()}}
+    \item \href{#method-FocusGroup-analyze_tfidf}{\code{FocusGroup$analyze_tfidf()}}
+    \item \href{#method-FocusGroup-analyze_readability}{\code{FocusGroup$analyze_readability()}}
+    \item \href{#method-FocusGroup-analyze_themes}{\code{FocusGroup$analyze_themes()}}
+    \item \href{#method-FocusGroup-analyze_statistics}{\code{FocusGroup$analyze_statistics()}}
+    \item \href{#method-FocusGroup-analyze_participation_balance}{\code{FocusGroup$analyze_participation_balance()}}
+    \item \href{#method-FocusGroup-analyze_response_patterns}{\code{FocusGroup$analyze_response_patterns()}}
+    \item \href{#method-FocusGroup-analyze_question_patterns}{\code{FocusGroup$analyze_question_patterns()}}
+    \item \href{#method-FocusGroup-analyze_key_phrases}{\code{FocusGroup$analyze_key_phrases()}}
+    \item \href{#method-FocusGroup-plot_participation_timeline}{\code{FocusGroup$plot_participation_timeline()}}
+    \item \href{#method-FocusGroup-plot_word_count_distribution}{\code{FocusGroup$plot_word_count_distribution()}}
+    \item \href{#method-FocusGroup-plot_participation_by_agent}{\code{FocusGroup$plot_participation_by_agent()}}
+    \item \href{#method-FocusGroup-plot_message_length_timeline}{\code{FocusGroup$plot_message_length_timeline()}}
+    \item \href{#method-FocusGroup-clone}{\code{FocusGroup$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-FocusGroup-new"></a>}}
-\if{latex}{\out{\hypertarget{method-FocusGroup-new}{}}}
-\subsection{Method \code{new()}}{
-Initialize a new FocusGroup simulation.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$new(
+\if{html}{\out{<a id="method-FocusGroup-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-FocusGroup-initialize}{}}}
+\subsection{\code{FocusGroup$new()}}{
+  Create a focus group session.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$new(
   topic,
   purpose,
   agents,
@@ -214,53 +222,42 @@ Initialize a new FocusGroup simulation.
   reasoning_effort = NULL,
   handles = NULL,
   call_on_silent = c("opening", "midpoint", "end"),
-  call_on_text = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{topic}}{Character. The main discussion topic.}
-
-\item{\code{purpose}}{Character. The primary purpose of the focus group.}
-
-\item{\code{agents}}{Named list of initialized \code{FGAgent} objects, each named
+  call_on_text = NULL,
+  context_limit = 64000L
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{topic}}{Character. The main discussion topic.}
+      \item{\code{purpose}}{Character. The primary purpose of the focus group.}
+      \item{\code{agents}}{Named list of initialized \code{FGAgent} objects, each named
 by its \code{id}.}
-
-\item{\code{moderator_id}}{Character. The ID of the agent acting as moderator.}
-
-\item{\code{turn_taking_flow}}{An initialized \code{ConversationFlow} object.}
-
-\item{\code{question_script}}{List. Moderator's script defining phases and questions.
-If empty, a minimal default script (opening, generic discussion, closing) is used.
+      \item{\code{moderator_id}}{Character. The ID of the agent acting as moderator.}
+      \item{\code{turn_taking_flow}}{An initialized \code{ConversationFlow} object.}
+      \item{\code{question_script}}{List. Moderator's script defining phases and questions.
+An empty list uses an opening, a discussion of the topic, and a
+closing.
 An item with \code{verbatim = TRUE} is delivered as its \code{text} reads,
 with no model call; it must have a text.}
-
-\item{\code{prompt_templates}}{List. Custom prompt templates. Defaults are used if not provided.}
-
-\item{\code{admin_config}}{An \code{llm_config} object for administrative model tasks.
+      \item{\code{prompt_templates}}{The set "default" or "plain", or a named list
+of replacements. See \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.}
+      \item{\code{admin_config}}{An \code{llm_config} object for administrative model tasks.
 If \code{NULL}, the moderator's explicitly supplied \code{config} is used.}
-
-\item{\code{max_tokens_config}}{List. Optional. Named list with \code{utterance},
+      \item{\code{max_tokens_config}}{List. Optional. Named list with \code{utterance},
 \code{moderator}, \code{desire}, \code{desire_retry}, \code{summary}, \code{interim_summary},
-and \code{probe} to override the default max token limits (160, 400, 16,
-256, 400, 250, and the configuration's own limit or 300) for these
-call types. A model that reasons
-before answering needs \code{desire} and \code{desire_retry} large enough to hold
-its reasoning and the score.}
-
-\item{\code{max_participant_responses}}{Integer. Optional. Maximum participant exchanges per round before moderator intervention.
+and \code{probe}. The model configuration takes precedence. An unset
+limit adds no cap to a request.}
+      \item{\code{max_participant_responses}}{Integer. Optional. Maximum participant exchanges per round before moderator intervention.
 Defaults to \code{getOption("focusgroup.max_participant_responses", 2L)}.
 It must be one positive whole number.}
-
-\item{\code{reasoning_effort}}{Optional reasoning-effort setting, as described
+      \item{\code{reasoning_effort}}{Optional reasoning-effort setting, as described
 for the \code{reasoning_effort} field.}
-
-\item{\code{handles}}{The labels under which the agents see each other.
+      \item{\code{handles}}{The labels under which the agents see each other.
 \code{NULL} (the default) shows the participants as \code{"P1"}, \code{"P2"}, ...
-in roster order and the moderator as \code{"Moderator"}, so the IDs given
-to the agents never reach a prompt; a participant whose ID is already
+in roster order and the moderator as \code{"Moderator"}. By default
+a participant whose ID is already
 \code{"P1"} to \code{"P99"} keeps it, and the others take the numbers that are
 no agent's ID, the moderator's included, so that a neutral handle
 never names a different agent's ID. \code{"ids"} shows the agent IDs, with
@@ -272,8 +269,7 @@ and cannot contain a standalone number from 0 to 10, which a desire
 score could be mistaken for. No participant's ID may be the
 moderator's handle (in any case), which would make the two
 indistinguishable.}
-
-\item{\code{call_on_silent}}{Where the moderator calls on the participants
+      \item{\code{call_on_silent}}{Where the moderator calls on the participants
 who have not spoken since the previous such point: any of
 \code{"opening"} (the first discussion item), \code{"midpoint"} (discussion
 item \code{ceiling(D / 2)} of \code{D}), and \code{"end"} (the last discussion
@@ -281,100 +277,130 @@ item), or guide item numbers, which count every item, as
 \code{\link[=fg_after_item]{fg_after_item()}} does, and must be items participants answer.
 \code{TRUE} gives the three named points; \code{"none"}, \code{FALSE}, or \code{NULL}
 turns call-ons off. Points falling on the same item count once.}
-
-\item{\code{call_on_text}}{The call-on line, delivered as written with no
+      \item{\code{call_on_text}}{The call-on line, delivered as written with no
 model call. It must contain \code{{participant}}, which is replaced by the
 participant's handle. \code{NULL} uses "\{participant\}, I'd like to hear
 from you as well. What are your thoughts?".}
+      \item{\code{context_limit}}{The estimated number of tokens of history to keep.
+Four characters count as one token. This estimate runs low for
+non-Latin scripts. The latest message always stays in the history.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
-\if{html}{\out{</div>}}
-}
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-run_simulation"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-run_simulation}{}}}
-\subsection{Method \code{run_simulation()}}{
-Run the full focus group simulation.
+\subsection{\code{FocusGroup$run_simulation()}}{
+  Run the full focus group simulation.
 Iterates through the \code{question_script} phases or a specified number of rounds.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$run_simulation(
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$run_simulation(
   num_rounds = NULL,
   verbose = FALSE,
   injections = NULL,
   probes = NULL,
   final_summary = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{num_rounds}}{Integer. Optional. Maximum number of moderator cycles to run. If \code{NULL} (default),
-the simulation runs until the \code{question_script} is exhausted or the moderator
-decides to end. If both \code{num_rounds} and \code{question_script} are provided,
-the simulation stops at whichever condition is met first.}
-
-\item{\code{verbose}}{Logical. If \code{TRUE}, prints progress and utterances to the console.}
-
-\item{\code{injections}}{Optional \code{\link[=fg_injection]{fg_injection()}} or list of injections to
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{num_rounds}}{Integer. Optional. Maximum number of moderator cycles to run. If \code{NULL} (default),
+the simulation runs through the guide. A round limit can end
+the session earlier.}
+      \item{\code{verbose}}{Logical. If \code{TRUE}, prints progress and utterances to the console.}
+      \item{\code{injections}}{Optional \code{\link[=fg_injection]{fg_injection()}} or list of injections to
 place into the session at their points.}
-
-\item{\code{probes}}{Optional \code{\link[=fg_probe]{fg_probe()}} or list of probes to ask at their
+      \item{\code{probes}}{Optional \code{\link[=fg_probe]{fg_probe()}} or list of probes to ask at their
 points; the answers go to \code{records$probes}, never to the log.}
-
-\item{\code{final_summary}}{Logical. \code{TRUE} (the default) ends the session
-with a model-written summary in \code{final_summary}; \code{FALSE} makes no
-summary call and leaves \code{final_summary} \code{NULL}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-Invisibly returns the \code{conversation_log}. When a call fails,
+      \item{\code{final_summary}}{Logical. \code{TRUE} (the default) ends the session
+with a model summary in \code{final_summary}. With \code{FALSE} the field stays
+\code{NULL}. Interim summaries can still run.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Invisibly returns the \code{conversation_log}. When a call fails,
 the error propagates and the messages completed so far remain in
 \code{conversation_log}. A failed final summary is not an error: it warns
 and leaves \code{final_summary} as \code{NA}. Every model call the session
 makes, and every speaker selection, is recorded in \code{records}. An
 injection or probe whose point the session never reaches is reported
 with a warning.
+  }
 }
+
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-FocusGroup-turn_step"></a>}}
+\if{latex}{\out{\hypertarget{method-FocusGroup-turn_step}{}}}
+\subsection{\code{FocusGroup$turn_step()}}{
+  Prepare a session or one continuation for the studio.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$turn_step(
+  probes = NULL,
+  final_summary = TRUE,
+  arm = NULL,
+  injections = list(),
+  branch_event = NULL
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{probes}}{Private questions for the participants.}
+      \item{\code{final_summary}}{Whether to summarize the completed discussion.}
+      \item{\code{arm}}{The name of the continuation, or \code{NULL} for a fresh session.}
+      \item{\code{injections}}{Messages to insert in this arm.}
+      \item{\code{branch_event}}{The checkpoint where this arm starts.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A function that advances one turn and returns \code{TRUE} when
+the session has finished.
+  }
 }
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-run_arms"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-run_arms}{}}}
-\subsection{Method \code{run_arms()}}{
-Run the session up to a branch point once, then continue
+\subsection{\code{FocusGroup$run_arms()}}{
+  Run the session up to a branch point once, then continue
 a copy of it once per arm. \code{\link[=run_focus_group_arms]{run_focus_group_arms()}} describes the
 design and builds results from the objects returned here.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$run_arms(
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$run_arms(
   arms,
   probes = NULL,
   num_rounds = NULL,
   verbose = FALSE,
   final_summary = TRUE
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{arms}}{A named list of arms, each \code{NULL}, an \code{\link[=fg_injection]{fg_injection()}}, or
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{arms}}{A named list of arms, each \code{NULL}, an \code{\link[=fg_injection]{fg_injection()}}, or
 a list of injections; the first injection of every arm that has one
 must name the same point.}
-
-\item{\code{probes}}{Optional \code{\link[=fg_probe]{fg_probe()}} or list of probes.}
-
-\item{\code{num_rounds}}{Integer. Optional maximum number of moderator cycles.}
-
-\item{\code{verbose}}{Logical. Print progress.}
-
-\item{\code{final_summary}}{Logical. Whether each arm ends with a final
+      \item{\code{probes}}{Optional \code{\link[=fg_probe]{fg_probe()}} or list of probes.}
+      \item{\code{num_rounds}}{Integer. Optional maximum number of moderator cycles.}
+      \item{\code{verbose}}{Logical. Print progress.}
+      \item{\code{final_summary}}{Logical. Whether each arm ends with a final
 summary, as in \code{run_simulation()}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with \code{prefix}, this object, stopped at the branch point,
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with \code{prefix}, this object, stopped at the branch point,
 and \code{arms}, a named list of \code{FocusGroup} objects, each a copy of the
 prefix continued to the end of the session under one arm. A failure
 in an arm raises an error of class \code{focusgroup_branch_failure} whose
@@ -382,89 +408,88 @@ fields \code{arm}, \code{branch} (the failed arm's object), \code{completed},
 \code{phase}, and \code{parent} describe it. A session that ends before the
 branch point raises an error of class
 \code{focusgroup_injection_unreached}.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-summarize"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-summarize}{}}}
-\subsection{Method \code{summarize()}}{
-Generate a summary of the conversation using an LLM.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$summarize(
+\subsection{\code{FocusGroup$summarize()}}{
+  Generate a summary of the conversation using an LLM.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$summarize(
   config,
   summary_level = 1,
   max_tokens = NULL,
   internal_call = FALSE,
   transcript_override = NULL,
   .runner = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{config}}{An explicit \code{llm_config} object for the summarization model.}
-
-\item{\code{summary_level}}{Integer (1-3). 1: Prose overview, 2: Detailed bulleted, 3: Short bulleted takeaways.}
-
-\item{\code{max_tokens}}{Integer. Optional. Max tokens for the summary.}
-
-\item{\code{internal_call}}{Logical. Marks a summary made for context
-management during the session. It does not change the call: the
-call's usage is added to the group's token fields either way, and to
-no agent's. A session's call record lists such a summary as
-\code{"interim_summary"}.}
-
-\item{\code{transcript_override}}{Character. Optional. If provided, this transcript is summarized instead of \code{self$conversation_log}.}
-
-\item{\code{.runner}}{Optional function used instead of live model calls. It
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{config}}{An explicit \code{llm_config} object for the summarization model.}
+      \item{\code{summary_level}}{Integer (1-3). 1: Prose overview, 2: Detailed bulleted, 3: Short bulleted takeaways.}
+      \item{\code{max_tokens}}{Integer. Optional. Max tokens for the summary.}
+      \item{\code{internal_call}}{Logical. Marks a summary made for context
+management during the session. It sets the call type to
+\code{"interim_summary"} in the session's call record. Both types add
+usage to the group totals.}
+      \item{\code{transcript_override}}{Character. Optional. If provided, this transcript is summarized instead of \code{self$conversation_log}.}
+      \item{\code{.runner}}{Optional function used instead of live model calls. It
 receives a data frame with \code{config} and \code{messages} list-columns and
 returns the rows with at least \code{response_text}. \code{NULL} makes a live
 call through \code{config}, also on a session that ran with a runner.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-Character string containing the generated summary. The
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Character string containing the generated summary. The
 transcript made from the log shows each speaker under its handle,
 with the agent ID beside it when the two differ, and leaves out the
 roster row; such a summary is for the researcher. The interim summary
 the agents read is made from a \code{transcript_override} that shows
 handles only. A log or transcript with nothing to summarize is an
 error, as is an empty reply; its usage is recorded first.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze}{}}}
-\subsection{Method \code{analyze()}}{
-Basic analysis of the conversation log.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze(message_ids = NULL, speaker_ids = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.
+\subsection{\code{FocusGroup$analyze()}}{
+  Basic analysis of the conversation log.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze(message_ids = NULL, speaker_ids = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.
 If \code{NULL}, all messages are analyzed.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze. If \code{NULL}, analyzes all speakers.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with \code{speaker_stats} (a tibble: speaker_id, utterance_count, total_words, avg_words_per_utterance)
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze. If \code{NULL}, analyzes all speakers.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with \code{speaker_stats} (a tibble: speaker_id, utterance_count, total_words, avg_words_per_utterance)
 and \code{full_transcript} (character string).
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_topics"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_topics}{}}}
-\subsection{Method \code{analyze_topics()}}{
-Perform LDA topic modeling on the conversation.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_topics(
+\subsection{\code{FocusGroup$analyze_topics()}}{
+  Perform LDA topic modeling on the conversation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_topics(
   num_topics = 5,
   min_doc_length = 20,
   top_n_terms = 10,
@@ -473,324 +498,332 @@ Perform LDA topic modeling on the conversation.
   seed = 110,
   unit = c("message", "speaker"),
   ...
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{num_topics}}{Integer. Number of topics to identify.}
-
-\item{\code{min_doc_length}}{Integer. Minimum words for a text to count as a
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{num_topics}}{Integer. Number of topics to identify.}
+      \item{\code{min_doc_length}}{Integer. Minimum words for a text to count as a
 document.}
-
-\item{\code{top_n_terms}}{Integer. Number of top terms per topic to return.}
-
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-
-\item{\code{seed}}{Integer or NULL. Seed for the LDA control (default 110);
+      \item{\code{top_n_terms}}{Integer. Number of top terms per topic to return.}
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+      \item{\code{seed}}{Integer or NULL. Seed for the LDA control (default 110);
 \code{NULL} leaves it unset.}
-
-\item{\code{unit}}{Character. What counts as a document: \code{"message"}
+      \item{\code{unit}}{Character. What counts as a document: \code{"message"}
 (default) treats each utterance as a document; \code{"speaker"} pools
 every turn by the same speaker,
 which leaves as many documents as there are speakers and tends to
 recover who spoke rather than what was discussed.}
+      \item{\code{...}}{Additional arguments to \code{topicmodels::LDA()}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with the LDA model, topic terms, and document-topic
+proportions. Missing required packages raise an error. If the model
+cannot be fitted, the method warns and returns \code{NULL}.
+  }
+}
 
-\item{\code{...}}{Additional arguments to \code{topicmodels::LDA()}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with LDA model, topic terms, and document-topic proportions. \code{NULL} on failure.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_tfidf"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_tfidf}{}}}
-\subsection{Method \code{analyze_tfidf()}}{
-Calculate TF-IDF scores for terms per participant.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_tfidf(
+\subsection{\code{FocusGroup$analyze_tfidf()}}{
+  Calculate TF-IDF scores for terms per participant.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_tfidf(
   top_n_terms = 10,
   message_ids = NULL,
   speaker_ids = NULL,
   ...
-)}\if{html}{\out{</div>}}
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{top_n_terms}}{Integer. Number of top TF-IDF terms per participant.}
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+      \item{\code{...}}{Additional arguments to \code{tidytext::unnest_tokens}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A tibble with TF-IDF scores.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{top_n_terms}}{Integer. Number of top TF-IDF terms per participant.}
-
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-
-\item{\code{...}}{Additional arguments to \code{tidytext::unnest_tokens}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A tibble with TF-IDF scores.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_readability"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_readability}{}}}
-\subsection{Method \code{analyze_readability()}}{
-Calculate readability scores for each participant's aggregated text.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_readability(
+\subsection{\code{FocusGroup$analyze_readability()}}{
+  Calculate readability scores for each participant's aggregated text.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_readability(
   measures = "Flesch",
   message_ids = NULL,
   speaker_ids = NULL
-)}\if{html}{\out{</div>}}
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{measures}}{Character vector. Readability measure(s) from \code{quanteda.textstats::textstat_readability}.}
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A tibble with readability scores.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{measures}}{Character vector. Readability measure(s) from \code{quanteda.textstats::textstat_readability}.}
-
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A tibble with readability scores.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_themes"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_themes}{}}}
-\subsection{Method \code{analyze_themes()}}{
-Perform LLM-assisted thematic analysis on the transcript.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_themes(
+\subsection{\code{FocusGroup$analyze_themes()}}{
+  Perform LLM-assisted thematic analysis on the transcript.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_themes(
   config,
   message_ids = NULL,
   speaker_ids = NULL,
   .runner = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{config}}{An explicit \code{llm_config} object for thematic analysis.}
-
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-
-\item{\code{.runner}}{Optional function used instead of live model calls. It
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{config}}{An explicit \code{llm_config} object for thematic analysis.}
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+      \item{\code{.runner}}{Optional function used instead of live model calls. It
 receives a data frame with \code{config} and \code{messages} list-columns and
 returns the rows with at least \code{response_text}. \code{NULL} makes a live
 call through \code{config}, also on a session that ran with a runner.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-The thematic summary as a character string. An empty transcript
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The thematic summary as a character string. An empty transcript
 returns \code{character(0)}. Provider failures are propagated.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_statistics"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_statistics}{}}}
-\subsection{Method \code{analyze_statistics()}}{
-Perform statistical analysis on conversation patterns.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_statistics(message_ids = NULL, speaker_ids = NULL)}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$analyze_statistics()}}{
+  Perform statistical analysis on conversation patterns.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_statistics(message_ids = NULL, speaker_ids = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with ANOVA results, phase participation stats, and correlations.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with ANOVA results, phase participation stats, and correlations.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_participation_balance"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_participation_balance}{}}}
-\subsection{Method \code{analyze_participation_balance()}}{
-Analyze participation balance and dominance patterns.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_participation_balance(
+\subsection{\code{FocusGroup$analyze_participation_balance()}}{
+  Analyze participation balance and dominance patterns.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_participation_balance(
   message_ids = NULL,
   speaker_ids = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with participation statistics and balance metrics. Every
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with participation statistics and balance metrics. Every
 agent in the roster has a row, an agent who did not speak in the
 analyzed messages with zero messages and words and an \code{NA} average.
 The \code{called_on} column counts the turns that answered the
 moderator's call-on line.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_response_patterns"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_response_patterns}{}}}
-\subsection{Method \code{analyze_response_patterns()}}{
-Analyze response patterns and interaction behaviors.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_response_patterns(message_ids = NULL, speaker_ids = NULL)}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$analyze_response_patterns()}}{
+  Analyze response patterns and interaction behaviors.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_response_patterns(message_ids = NULL, speaker_ids = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with response and interaction pattern metrics.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with response and interaction pattern metrics.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_question_patterns"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_question_patterns}{}}}
-\subsection{Method \code{analyze_question_patterns()}}{
-Analyze question asking patterns during the conversation.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_question_patterns(message_ids = NULL, speaker_ids = NULL)}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$analyze_question_patterns()}}{
+  Analyze question asking patterns during the conversation.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_question_patterns(message_ids = NULL, speaker_ids = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with question pattern analysis.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with question pattern analysis.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-analyze_key_phrases"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-analyze_key_phrases}{}}}
-\subsection{Method \code{analyze_key_phrases()}}{
-Extract and analyze key phrases using n-grams.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$analyze_key_phrases(
+\subsection{\code{FocusGroup$analyze_key_phrases()}}{
+  Extract and analyze key phrases using n-grams.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$analyze_key_phrases(
   min_freq = 2,
   message_ids = NULL,
   speaker_ids = NULL
-)}\if{html}{\out{</div>}}
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{min_freq}}{Integer. Minimum frequency for phrases to be considered key.}
+      \item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
+      \item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with bigram and trigram analysis.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{min_freq}}{Integer. Minimum frequency for phrases to be considered key.}
-
-\item{\code{message_ids}}{Integer vector. Optional \code{message_id} values to analyze.}
-
-\item{\code{speaker_ids}}{Character vector. Optional. Specific speakers to analyze.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with bigram and trigram analysis.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-plot_participation_timeline"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-plot_participation_timeline}{}}}
-\subsection{Method \code{plot_participation_timeline()}}{
-Create a participation timeline of cumulative messages by participant across phases.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$plot_participation_timeline()}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$plot_participation_timeline()}}{
+  Create a participation timeline of cumulative messages by participant across phases.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$plot_participation_timeline()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    ggplot object
+  }
 }
 
-\subsection{Returns}{
-ggplot object
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-plot_word_count_distribution"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-plot_word_count_distribution}{}}}
-\subsection{Method \code{plot_word_count_distribution()}}{
-Create word count distribution plot showing message length patterns.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$plot_word_count_distribution()}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$plot_word_count_distribution()}}{
+  Create word count distribution plot showing message length patterns.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$plot_word_count_distribution()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    ggplot object
+  }
 }
 
-\subsection{Returns}{
-ggplot object
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-plot_participation_by_agent"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-plot_participation_by_agent}{}}}
-\subsection{Method \code{plot_participation_by_agent()}}{
-Create a participation by agent plot showing total messages per participant.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$plot_participation_by_agent()}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$plot_participation_by_agent()}}{
+  Create a participation by agent plot showing total messages per participant.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$plot_participation_by_agent()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    ggplot object
+  }
 }
 
-\subsection{Returns}{
-ggplot object
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-plot_message_length_timeline"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-plot_message_length_timeline}{}}}
-\subsection{Method \code{plot_message_length_timeline()}}{
-Create a timeline showing message length over message order.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$plot_message_length_timeline()}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$plot_message_length_timeline()}}{
+  Create a timeline showing message length over message order.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$plot_message_length_timeline()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    ggplot object
+  }
 }
 
-\subsection{Returns}{
-ggplot object
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FocusGroup-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-FocusGroup-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FocusGroup$clone(deep = FALSE)}\if{html}{\out{</div>}}
+\subsection{\code{FocusGroup$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FocusGroup$clone(deep = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

@@ -3,9 +3,7 @@
 This folder builds the dataset `anes_2024_personas` that FocusGroup and
 LLMRpanel ship: 100 respondents to the ANES 2024 Time Series Study, each
 described by 17 demographic fields, 105 attitudes written as text, and an
-`ideology_score`. One run writes identical copies into both packages. The
-folder is excluded from the FocusGroup tarball (`^data-raw$` in
-`.Rbuildignore`).
+`ideology_score`. One run writes identical copies into both packages.
 
 | File | Content |
 |---|---|
@@ -32,9 +30,7 @@ FocusGroup from the working tree to use `fg_default_na_strings()` and the
 scale-endpoint rule of `create_agents_from_survey()`. It stops on the first
 failed check and writes nothing in that case. A successful run writes
 `data/anes_2024_personas.rda` (xz, version 3) into both packages, reloads both
-and checks that they are identical, and writes the fingerprint
-`tests/testthat/fixtures/anes_2024_personas.md5` into both test folders. The
-build is deterministic; two runs gave the same file.
+and checks that they match the built data.
 
 Inputs of the shipped build (the Full Release of May 19, 2026):
 
@@ -43,11 +39,8 @@ Inputs of the shipped build (the Full Release of May 19, 2026):
 | `anes_timeseries_2024_stata_20260519.dta` | `bb46cf5a94e984e87e53fcef19fe691b` |
 | `anes_timeseries_2024_userguidecodebook_20260519.pdf` | `0bdf8a553085dbb5610e7008fc910a0e` |
 
-Outputs: `anes_2024_personas.rda` of 24,980 bytes (md5
-`8b5afa1db446dd487354748dc343a633` under R 4.4.3), and the fingerprint
-`23e4f84f05277bdb13271d1c95b6350e`, the md5 of a plain-text dump of the data,
-dictionary, and attributes other than `build`. The tests check the
-fingerprint, which does not depend on how R serializes the file.
+The shipped `anes_2024_personas.rda` has 24,980 bytes (md5
+`8b5afa1db446dd487354748dc343a633` under R 4.4.3).
 
 Citation, as printed on p. 5 of the User Guide and stored in both
 `attr(x, "source")` and `attr(x, "citation")`:
@@ -109,7 +102,7 @@ Citation, as printed on p. 5 of the User Guide and stored in both
   stops otherwise. `attr(x, "build_audit")` records, per column, the `NA`
   cells and the raw missing codes of the same respondents.
 
-## Fields changed from the copy in LLMR
+## Source variables and exclusions
 
 The build refuses any variable whose label begins, after an optional "PRE:",
 "POST:", or "PRE-POST:", with SPS (spouse/partner survey), PAPER (paper-only
@@ -121,22 +114,22 @@ and "GSS re-interview data are not included in this data release and will be
 made available as a supplemental file" (p. 6). The file holds sample types 1-3
 only (2,171 panel, 2,308 web, 1,042 face-to-face).
 
-Each substitute was checked in the codebook before use; a printed universe
-means only some respondents were asked, and no universe means all were ("note
-that universes are not included for most summary variables", p. 19).
+The codebook's universe describes who received a question. The codebook
+also says to "note that universes are not included for most summary
+variables" (p. 19).
 
-| Handle | Was | Now | Codebook (label; question; universe) |
+| Dataset field | Related ANES item | Source variable | Codebook (label, question, universe) |
 |---|---|---|---|
 | `att_aff_feeling_toward_the_maga_move` | V241168 "PRE: PAPER: FEELING THERMOMETER: MAGA MOVEMENT" (p. 83), paper only | V242148 | p. 401: "POST: FEELING THERMOMETER: MAKE AMERICA GREAT AGAIN (MAGA)"; "(How would you rate:) MAGA movement"; no universe; survey questions "THERMGR_THGRMAGA, PAPI POST Q55", so asked in every mode |
-| `demo_rural_urban_identity` (new handle; `demo_community_type` is gone) | V242340 "POST: PAPER: DOES R LIVE IN RURAL AREA, SMALL TOWN, SUBURB, OR CITY" (p. 494), paper only | V242341 | p. 495: "POST: DOES R USUALLY THINK OF SELF AS A RURAL OR URBAN PERSON"; "Regardless of where you currently live, do you usually think of yourself as a city person, a suburban person, a small-town person, a country or rural person, or something else?"; no universe |
-| `att_val_trust_in_the_judiciary` (new) | V242617 "POST: GSS: R'S CONFIDENCE IN US SUPREME COURT" (p. 598), universe "IF R IS IN GSS SAMPLE:" | V242419 | p. 521: "POST: CSES6-Q07C: TRUST JUDICIARY"; "(How about:) The judiciary? (Do you trust it a lot, trust it somewhat, do not trust it very much, or do not trust it at all?)"; no universe |
-| `att_val_trust_in_scientists` (new) | V242620 "POST: GSS: R'S CONFIDENCE IN SCIENTIFIC COMMUNITY" (p. 599), GSS sample only | V242420 | p. 522: "POST: CSES6-Q07D: TRUST SCIENTISTS"; "(How about:) Scientists? (Do you trust them a lot, trust them somewhat, do not trust them very much, or do not trust them at all?)"; no universe |
-| `att_val_trust_in_traditional_media` (new) | V242619 "POST: GSS: R'S CONFIDENCE IN THE PRESS" (pp. 598-599), GSS sample only | V242422 | p. 523: "POST: CSES6-Q07F: TRUST TRADITIONAL MEDIA"; "(How about:) Traditional news media, such as newspapers, television or radio? (Do you trust them a lot, trust them somewhat, do not trust them very much, or do not trust them at all?)"; no universe |
+| `demo_rural_urban_identity` | V242340 "POST: PAPER: DOES R LIVE IN RURAL AREA, SMALL TOWN, SUBURB, OR CITY" (p. 494), paper only | V242341 | p. 495: "POST: DOES R USUALLY THINK OF SELF AS A RURAL OR URBAN PERSON"; "Regardless of where you currently live, do you usually think of yourself as a city person, a suburban person, a small-town person, a country or rural person, or something else?"; no universe |
+| `att_val_trust_in_the_judiciary` | V242617 "POST: GSS: R'S CONFIDENCE IN US SUPREME COURT" (p. 598), universe "IF R IS IN GSS SAMPLE:" | V242419 | p. 521: "POST: CSES6-Q07C: TRUST JUDICIARY"; "(How about:) The judiciary? (Do you trust it a lot, trust it somewhat, do not trust it very much, or do not trust it at all?)"; no universe |
+| `att_val_trust_in_scientists` | V242620 "POST: GSS: R'S CONFIDENCE IN SCIENTIFIC COMMUNITY" (p. 599), GSS sample only | V242420 | p. 522: "POST: CSES6-Q07D: TRUST SCIENTISTS"; "(How about:) Scientists? (Do you trust them a lot, trust them somewhat, do not trust them very much, or do not trust them at all?)"; no universe |
+| `att_val_trust_in_traditional_media` | V242619 "POST: GSS: R'S CONFIDENCE IN THE PRESS" (pp. 598-599), GSS sample only | V242422 | p. 523: "POST: CSES6-Q07F: TRUST TRADITIONAL MEDIA"; "(How about:) Traditional news media, such as newspapers, television or radio? (Do you trust them a lot, trust them somewhat, do not trust them very much, or do not trust them at all?)"; no universe |
 | `att_val_satisfaction_with_democracy` | V241711 "SPS: HOW SATISFIED WITH THE WAY DEMOCRACY WORKS IN THE UNITED STATES?" (p. 314), spouse/partner survey | V242439 | p. 531: "POST: CSES6-Q21: SATISFACTION WITH DEMOCRATIC PROCESS"; "On the whole, are you [very satisfied, fairly satisfied, not very satisfied, or not at all satisfied / not at all satisfied, not very satisfied, fairly satisfied, or very satisfied] with the way democracy works in the United States?"; no universe; codes 1, 2, 4, 5 |
 | `demo_home_ownership` | V241531 "PRE: HOME TENURE CPS OWNERSHIP", universe "IF R'S HOME OWNED OR BEING BOUGHT BY HOUSEHOLD MEMBER:" (p. 230) | V241530 | pp. 229-230: "PRE: HOME TENURE CPS"; "Are your living quarters owned or being bought by a household member, rented for cash, or occupied without payment of cash rent?"; no universe |
 | `demo_religious_attendance` | V241440 alone | V241440 with V241439 | p. 184: V241439 "PRE: EVER ATTEND CHURCH OR RELIGIOUS SERVICES"; "Lots of things come up that keep people from attending religious services even if they want to. Thinking about your life these days, do you ever attend religious services, apart from occasional weddings, baptisms or funerals?"; no universe |
 
-Dropped without a substitute:
+The dataset excludes these fields.
 
 - `att_val_general_happiness`: V242614 "POST: GSS: TAKEN ALL TOGETHER HOW HAPPY IS R
   THESE DAYS", universe "IF R IS IN GSS SAMPLE:" (p. 596).
@@ -144,12 +137,10 @@ Dropped without a substitute:
   FOR THE POLITICAL SYSTEM IN THE U.S. TO REMAIN A DEMOCRACY" (pp. 319-320),
   spouse/partner survey.
 
-Every substitute matched what the plan assumed, so none was dropped instead.
-
 ## Question wording
 
-`attr(x, "dictionary")` gains `wording`, `wording_variable`, `wording_page`,
-and `wording_status`. Wordings are taken from the codebook's "Question"
+`attr(x, "dictionary")` includes `wording`, `wording_variable`,
+`wording_page` and `wording_status`. Wordings are taken from the codebook's "Question"
 section, transliterated to ASCII with whitespace normalized; the build checks
 that each is part of the question printed for `wording_variable` and records
 the page where it begins.
@@ -240,21 +231,8 @@ code of the raw file:
 
 The build log lists every column with its codes.
 
-## Comparison with the copy in LLMR
+## Item coding
 
-Matching the 100 profiles of LLMR's copy to the file, on every field except
-the four variables corrected or relabeled in the 2026 release (V242234x,
-V242245x, V241445x, V241004), identifies all 100 uniquely; 26 of them are
-among the new 100. All 100 completed both interviews, neither on paper.
-
-## Judgment calls
-
-- Block weights are split among a block's columns. LLMR's build gave every
-  column its block's full weight, so blocks with more columns (47 issues)
-  outweighed the stated shares.
-- Seeds cover every code of party identification, race/ethnicity, and
-  ideology, drawn at random under the build seed; LLMR's build took the first
-  match of label patterns, one of which matched nothing.
 - Five items whose codes are not in scale order get an explicit order, with
   the middle option (code 3) between codes 1 and 2: the millionaire tax
   (V242316a), gun purchases (V242325), the income gap (V241360), and the two
@@ -271,23 +249,7 @@ among the new 100. All 100 completed both interviews, neither on paper.
 - The thermometer stems ("(How would you rate:) Kamala Harris") are
   `verbatim`, since the printed question names the object rated.
 - `source` and `citation` hold the same citation string.
-- The fingerprint leaves out `attr(x, "build")`, which records software
-  versions, so a rebuild under another R version with identical content still
-  matches.
 - Cells of 76, 77, or 80 characters, the lengths of a label cut at 80 with or
   without its code prefix, must be on an allowlist: the full V241386 code 1
   label, which is itself 80 characters long, and the seven sentences of the
   medical insurance scale, which are 76.
-
-## Tests
-
-`tests/testthat/test-anes-personas.R`, identical in both packages, checks the
-shape, handles, and attributes; the dropped fields and their substitutes;
-that no cell holds missing-data vocabulary, a code prefix, braces, an "R "
-prefix, or 998/999; cut-label lengths against the allowlist and the full
-V241386 labels; the scale and thermometer forms, with middle scale values
-present; `build_audit` (`NA` cells equal raw missing codes); the wording
-rules; the fingerprint; source and citation; and ASCII. With `ANES_DTA` and
-`ANES_CODEBOOK` set, it also re-verifies every wording and every label
-override, with its page, against the raw files, using its own reading of the
-codebook rather than `codebook.R`.

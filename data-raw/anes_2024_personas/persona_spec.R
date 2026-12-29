@@ -342,8 +342,7 @@ anes_thermometer_irt_breaks <- c(-Inf, 15, 40, 60, 85, Inf)
 # label after an optional "PRE:", "POST:" or "PRE-POST:" prefix.
 anes_refused_label <- "^((PRE|POST|PRE-POST):\\s*)?(SPS|PAPER|GSS|RESTRICTED)\\b"
 
-# Fields of the earlier build (the copy shipped in LLMR) that were dropped or
-# replaced, with the reason; the README gives the codebook evidence.
+# Excluded variables and related fields drawn from the respondent interview.
 anes_dropped <- data.frame(
   handle = c("demo_community_type", "att_val_general_happiness",
              "att_val_confidence_in_the_supreme_co", "att_val_confidence_in_the_scientific",
@@ -358,7 +357,7 @@ anes_dropped <- data.frame(
     "spouse/partner survey item (SPS:); the respondent's own interview has no equivalent"),
   stringsAsFactors = FALSE)
 
-# Variables whose source changed but whose handle and meaning did not.
+# Source variables for the same field, with the reason for the selection.
 anes_replaced <- data.frame(
   handle = c("att_aff_feeling_toward_the_maga_move", "att_val_satisfaction_with_democracy",
              "demo_home_ownership", "demo_religious_attendance"),
@@ -368,11 +367,10 @@ anes_replaced <- data.frame(
     "V241168 is the paper-only pre-election thermometer; V242148 is the post-election thermometer",
     "V241711 is a spouse/partner survey item; V242439 is the respondent's CSES item",
     "V241531 asks only owners (mortgage or owned outright); V241530 asks everyone",
-    "V241440 asks only people who attend; V241439 = 2 (never attends) is now 'Never'"),
+    "V241440 asks only people who attend. V241439 = 2 records 'Never'."),
   stringsAsFactors = FALSE)
 
-# Items about sexual orientation and gender identity are left out by design;
-# recorded here so the list can be audited. None of them is read.
+# The build excludes these items about sexual orientation and gender identity.
 anes_excluded_identity <- c(
   "V241370", "V241371", "V241372x", "V241373", "V241374", "V241375x",
   "V241376", "V241377", "V241378x", "V241379", "V241380", "V241381x",

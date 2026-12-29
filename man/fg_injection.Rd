@@ -32,26 +32,26 @@ the arm's name in \code{\link[=run_focus_group_arms]{run_focus_group_arms()}}, a
 An object of class \code{fg_injection}.
 }
 \description{
-Describes one message to be placed into a running session at a stated
-point, as an experimental manipulation: an objection, a correction, a
-piece of news. The message is logged like any other, with
+Describes a message placed into a running session at a stated point as an
+experimental manipulation. The message could be an objection, a
+correction, or a piece of news. It is logged like any other message, with
 \code{metadata$injected = TRUE} and an \code{injection} record giving its label, arm,
 point, sender, visibility, and the \code{message_id} it follows.
 }
 \details{
-A message \code{from = "moderator"} is logged under the moderator's id, so the
-moderator reads it as its own line; so is a message from the moderator's
-id or handle. A message from a participant's id or handle (the handle in
-any case) is that participant's turn: at \code{fg_before_turn(t)} the
-participant says \code{text} as turn \code{t}, with no model call. It is logged
-under the participant's id with \code{metadata$as_turn = TRUE}, recorded in the
-routing record with the rule \code{"injected"}, and counted as a participant
-turn, and it takes the place of the turn the session was about to give:
-the flow's pick, an addressed turn, or the reply to a call-on line, after
-which the moderator calls on the next silent participant. A line from
-someone other than the participant called on takes no one's place: the
-participant called on still answers next. The record's \code{replaced} names
-which turn was taken, or \code{"none"}. Such a message is allowed only at
+A message with \code{from = "moderator"} or from the moderator's id or handle is
+logged under the moderator's id, so the moderator reads it as its own line.
+At \code{fg_before_turn(t)}, a message from a participant's id or handle (the
+handle in any case) becomes that participant's turn. The participant says
+\code{text} as turn \code{t} without a model call. The message is logged under the
+participant's id with \code{metadata$as_turn = TRUE}, recorded in the routing
+record with the rule \code{"injected"}, and counted as a participant turn. It
+takes the place of the turn the session was about to give, whether selected
+by the flow, addressed to a participant, or a reply to a call-on line.
+After that reply, the moderator calls on the next silent participant. A
+line from someone other than the participant called on takes no one's
+place; the participant called on still answers next. The record's \code{replaced}
+names which turn was taken, or \code{"none"}. Such a message is allowed only at
 \code{\link[=fg_before_turn]{fg_before_turn()}}, with \code{visibility = "shared"}, and once per point. A
 \code{from} that is one participant's id and another's handle, as under
 permuted handles, could mean either and stops the run before any call. Any
@@ -63,10 +63,10 @@ one participant by handle ("P2, what do you make of that?") gives that
 participant the next turn, except at a turn that answers the moderator's
 call-on line, which stays with the participant called on.
 
-With \code{visibility = "shared"} the message enters the shared log and every
-agent sees it from then on. With \code{visibility = "participants"} it is kept
-out of the moderator's prompts and out of interim summaries, which the
-moderator also reads; the participants see it as part of the discussion.
+With \code{visibility = "shared"} all agents can see the message while
+it remains in their history. With \code{"participants"} the moderator's
+view and interim summaries omit it. The transcript and the final
+summary request still include it.
 }
 \examples{
 fg_injection(

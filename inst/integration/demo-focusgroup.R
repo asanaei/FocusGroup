@@ -1,16 +1,6 @@
-# Live integration demo for FocusGroup: a small multi-agent focus-group
-# simulation run against a real (cheap) model. Lives under inst/integration so
-# R CMD check never runs it; you are billed only when you run it yourself. It
-# exercises the full simulation path:
-#   run_focus_group() -> create_agents() + a conversation flow + the moderator
-#   guide, followed by offline descriptive analysis.
-#
-# The topic ("public libraries") is neutral and authored for this demo (no
-# copyrighted text). Kept deliberately small: 3 participants, one utterance per
-# participant per question, to bound the number of live calls.
-#
-# Run with a key in the environment, e.g.:
-#   GROQ_API_KEY=... Rscript inst/integration/demo-focusgroup.R
+# Run a focus group about public libraries and tabulate the discussion.
+# Running this script sends model requests that the provider may bill.
+# The guide uses three participants and one reply per question.
 
 run_focusgroup_demo <- function(provider = Sys.getenv("LLMR_DEMO_PROVIDER", "groq"),
                                 model = Sys.getenv("LLMR_DEMO_MODEL", "openai/gpt-oss-20b"),
@@ -18,7 +8,7 @@ run_focusgroup_demo <- function(provider = Sys.getenv("LLMR_DEMO_PROVIDER", "gro
   stopifnot(requireNamespace("FocusGroup", quietly = TRUE))
   library(FocusGroup)
 
-  cfg <- LLMR::llm_config(provider, model, temperature = 0.7, max_tokens = 120)
+  cfg <- LLMR::llm_config(provider, model)
 
   res <- run_focus_group(
     topic = "public libraries",

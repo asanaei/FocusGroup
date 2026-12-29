@@ -1,76 +1,70 @@
-# gui.R -------------------------------------------------------------------------
-# An optional Shiny GUI for FocusGroup, launched with run_focus_studio(). It has
-# three tabs. Run a focus group (live) starts a fresh moderated session and
-# offers it as a downloadable .rds and transcript CSV. Analyze loads a
-# transcript and runs the package's descriptive analyses offline, with optional
-# model analysis. Continuation experiment cuts a conversation at a message and
-# compares repeated control responses with several perturbed histories.
-#
-# shiny, bslib, DT, and the shared LLMR.shiny substrate are Suggests, not
-# Imports: a non-GUI user installs none of them, and the analysis package stays
-# lean. Every call into those packages is fully qualified and the launcher guards
-# on all four. The continuation experiment is built on the existing public API
-# (FGAgent$generate_utterance takes the history as a plain string and does not
-# read agent-internal state when forming a prompt, so the two branches are
-# independent); the target agent is cloned per branch for clean bookkeeping.
-
-#' Launch the FocusGroup Shiny GUI
+#' Launch the FocusGroup studio
 #'
-#' A point-and-click front end with three tabs. Run a focus group starts a fresh
-#' moderated session live from a topic and a handful of participants, shows the
-#' transcript, and offers a complete \code{.rds} session and transcript CSV.
-#' Analyze accepts a finished run, saved session, CSV, or bundled example and
-#' runs the package's descriptive analyses offline; thematic analysis and a
-#' model summary are optional live actions. The continuation experiment takes a
-#' saved focus group up to a message and compares repeated next-message
-#' responses under one control history and several labeled treatment histories.
-#' Running and the continuation experiment generate text and need an API key;
-#' analysis works offline.
+#' Run a moderated discussion or analyze a transcript in a browser.
+#' The studio uses shiny, bslib, DT, zip and LLMR.shiny. Demo mode shows a
+#' bundled example without calling a model. Live actions use the model and
+#' settings from the sidebar. Leave temperature or the output cap blank to
+#' omit that setting. The default templates encourage dissent, while the
+#' plain set omits cues about agreement and style.
 #'
-#' The GUI is optional. It needs the suggested packages shiny, bslib, DT, and
-#' LLMR.shiny; install them first. Keys are read from environment variables only,
-#' never pasted into the app.
-#'
-#' @param ... Passed to \code{shiny::runApp()}.
+#' @param ... Arguments for [shiny::runApp()].
 #' @details
-#' The Studio needs LLMR.shiny 0.1.3 or later and stops with an error when an
-#' older version is installed.
+#' The studio calls [run_focus_group()] with the guide in the editor and asks
+#' you to confirm runs above 50 calls. The limit includes one possible retry
+#' per capped reply. The studio checks for a stop between turns. A stop or a
+#' failed turn leaves the incomplete session available alongside any finished
+#' groups or arms. The usage tile counts the requests sent. When usage data
+#' are missing, token totals are lower bounds. Results remain available if an
+#' accounting error occurs.
 #'
-#' The usage tile in the sidebar counts the model calls each action made and
-#' the tokens they reported, including the calls an action made before it
-#' failed. When some calls reported no usage, the token counts are shown as
-#' lower bounds. If usage cannot be recorded, a notification says so, and the
-#' action's results remain available.
+#' Download the run as a zip file. It includes each session, the settings
+#' and seed, and an LLMR log of the calls made during the run. Keep the
+#' archive private. The log holds the messages and replies unless you turned
+#' them off. Unzip the files together and run `source("rebuild.R")` in that
+#' folder to rebuild the tables offline.
+#' The download lists the requested groups and arms and the run status.
+#' Analyze keeps a single log for all model actions on the loaded source,
+#' including failed calls. Its download includes the fitted tables.
+#' The demo has an empty log and no seed.
 #'
-#' A run that fails partway keeps the turns it completed: the partial
-#' transcript can be analyzed and downloaded, and a notice names the phase in
-#' which the run stopped. A downloaded session keeps its completion status and
-#' the rows its participants were drawn from, but no model configuration or
-#' runner function, since a configuration can hold a literal API key.
+#' If you turned on a log with [LLMR::llm_log_enable()], the studio records
+#' its calls there. With `reuse = TRUE` it reads the replies that the log
+#' holds and sends the other requests. With `reuse = "only"` it sends
+#' nothing.
 #'
-#' A continuation from a session saved by FocusGroup 0.5.2 or earlier rebuilds
-#' the saved `FGAgent` agents with the current class and their saved persona,
-#' style, and records, so that their prompts are unchanged and their usage is
-#' recorded as described in [run_focus_group()]; agents of other classes are
-#' used as saved.
+#' Save a session as a `.fg.jsonl` file. Analyze reads it with
+#' [focus_group_from_transcript()] and offers a report and [fg_player()].
+#' Descriptive analysis runs offline. Themes and model summaries need Live
+#' mode. [run_focus_group_arms()] continues a saved discussion from a
+#' participant turn. In the control, the turn is regenerated; each treatment
+#' inserts a message there. Each arm continues through the remaining guide.
 #'
-#' @return Invisibly, the value of \code{shiny::runApp()}; called for the side
-#'   effect of starting the app.
+#' The studio accepts files up to 200 MB. Both upload fields accept a
+#' `.fg.jsonl` session or an RDS file holding a `FocusGroup` or
+#' `focus_group_result`. Analyze also accepts transcript tables saved as CSV
+#' or RDS. Open only RDS files you trust. The studio uses [readRDS()] and
+#' rebuilds the session from the saved data with
+#' [focus_group_from_transcript()]. The RDS download omits model
+#' configurations and runners.
+#'
+#' @return The function starts the app and returns the value of
+#'   [shiny::runApp()] invisibly.
 #' @examples
 #' if (interactive() &&
-#'     all(vapply(c("shiny", "bslib", "DT", "LLMR.shiny"),
+#'     all(vapply(c("shiny", "bslib", "DT", "zip", "LLMR.shiny"),
 #'                requireNamespace, logical(1), quietly = TRUE))) {
 #'   run_focus_studio()
 #' }
 #' @export
 run_focus_studio <- function(...) {
   .fg_gui_require()
+  withr::local_options(shiny.maxRequestSize = 200 * 1024^2)
   app <- shiny::shinyApp(ui = .fg_gui_ui(), server = .fg_gui_server)
   shiny::runApp(app, ...)
 }
 
 .fg_gui_require <- function() {
-  need <- c("shiny", "bslib", "DT", "LLMR.shiny")
+  need <- c("shiny", "bslib", "DT", "zip", "LLMR.shiny")
   missing <- need[!vapply(need, requireNamespace, logical(1), quietly = TRUE)]
   if (length(missing)) {
     stop("The FocusGroup GUI needs these packages: ",
@@ -78,60 +72,11 @@ run_focus_studio <- function(...) {
          ". Install them, then retry.", call. = FALSE)
   }
   installed <- utils::packageVersion("LLMR.shiny")
-  if (installed < "0.1.3") {
-    stop("FocusGroup Studio requires LLMR.shiny >= 0.1.3; installed version is ",
+  if (installed < "0.2.0") {
+    stop("FocusGroup Studio requires LLMR.shiny >= 0.2.0. The installed version is ",
          as.character(installed), ". Run install.packages(\"LLMR.shiny\").", call. = FALSE)
   }
   invisible(TRUE)
-}
-
-# Add one Studio action's recorded calls and tokens to the session usage tile.
-# Accounting never removes the action's results: the usage is recorded even
-# when reading it raised problems, and those problems, or a failure of the tile
-# update itself, are shown in one notification. `mark` receives TRUE when the
-# record is incomplete for either reason.
-.fg_account_action <- function(recorder, shared, mark,
-                               notify = function(message) shiny::showNotification(message, type = "warning")) {
-  usage <- recorder$value()
-  tokens <- list(calls = usage$calls, sent = usage$sent, received = usage$rec,
-                 total = usage$total, unknown = usage$unknown,
-                 sent_unknown = usage$sent_unknown,
-                 received_unknown = usage$rec_unknown)
-  problems <- unique(recorder$issues())
-  # An NA count records that completeness could not be determined, which the
-  # tile already shows. LLMR.shiny::usage_add() warns about each such count;
-  # those warnings are expected and are not repeated to the user.
-  expected <- sprintf("`tokens$%s` is NA",
-                      names(tokens)[vapply(tokens, function(x) length(x) == 1L && is.na(x), logical(1))])
-  recorded <- tryCatch({
-    withCallingHandlers(shared$add_usage(tokens), warning = function(w) {
-      text <- conditionMessage(w)
-      if (!any(startsWith(text, expected))) problems <<- c(problems, text)
-      invokeRestart("muffleWarning")
-    })
-    TRUE
-  }, error = function(e) {
-    problems <<- c(problems, conditionMessage(e))
-    FALSE
-  })
-  mark(length(problems) > 0L)
-  if (length(problems)) {
-    notice <- paste(
-      if (recorded) "Usage was recorded, but it may be incomplete." else
-        "Usage could not be recorded.",
-      "Generated results remain available.",
-      paste(unique(problems), collapse = "; "))
-    tryCatch(withCallingHandlers(notify(notice), warning = function(w) invokeRestart("muffleWarning")),
-             error = function(e) message(notice))
-  }
-  invisible(recorded && !length(problems))
-}
-
-.fg_partial_banner <- function(error) {
-  bslib::card(class = "border-warning",
-    bslib::card_header("Partial session"),
-    bslib::card_body(paste0("A partial result is available. The session stopped during phase '",
-      error$phase, "'. ", conditionMessage(error$parent %||% error))))
 }
 
 # ---- shell ------------------------------------------------------------------
@@ -153,64 +98,22 @@ run_focus_studio <- function(...) {
 .fg_gui_server <- function(input, output, session) {
   shared <- LLMR.shiny::shell_context(input, output, session)
   shared$active_tab <- shiny::reactive(input$main_nav)
+  shared$running <- shiny::reactiveVal(NULL)
+  shared$continuation_handoff <- shiny::reactiveVal(NULL)
   shared$finished_session <- shiny::reactiveVal(NULL)
   shared$analysis_handoff <- shiny::reactiveVal(NULL)
 
   shiny::observeEvent(shared$analysis_handoff(), {
     bslib::nav_select("main_nav", "analyze", session = session)
-  }, ignoreInit = TRUE)
+  }, ignoreInit = TRUE, priority = 1)
+
+  shiny::observeEvent(shared$continuation_handoff(), {
+    bslib::nav_select("main_nav", "experiment", session = session)
+  }, ignoreInit = TRUE, priority = 1)
 
   .fg_run_server("run", shared)
   .fg_analyze_server("analyze", shared)
   .fg_experiment_server("experiment", shared)
-}
-
-# Live runs above this planned API-call count require explicit confirmation.
-.fg_large_run_threshold <- 50L
-
-# A live focus-group action is allowed only in live mode WITH a key. The shared
-# substrate's can_run() is TRUE in demo mode by design, but the GUI does not
-# accept a programmatic runner, so demo mode must never start a run. Use this
-# everywhere a live focus-group call is gated.
-.fg_live_ok <- function(shared) {
-  identical(shared$mode(), "live") && isTRUE(shared$can_run())
-}
-
-# A clean display view of a conversation log for the GUI. Drop the System row
-# and number the remaining messages by position. Returns a data frame mapping
-# the user-facing display_message_id to the original log_index plus speaker
-# and text, used by both the Run and Continuation tabs.
-.fg_display_messages <- function(log) {
-  if (!length(log))
-    return(data.frame(display_message_id = integer(0), log_index = integer(0),
-                      speaker_id = character(0), text = character(0),
-                      stringsAsFactors = FALSE))
-  is_real <- vapply(log, function(e) !identical(e$speaker_id, "System"), logical(1))
-  idx <- which(is_real)
-  data.frame(
-    display_message_id = seq_along(idx),
-    log_index = idx,
-    speaker_id = vapply(idx, function(i) as.character(log[[i]]$speaker_id %||% ""), character(1)),
-    text = vapply(idx, function(i) as.character(log[[i]]$text %||% ""), character(1)),
-    stringsAsFactors = FALSE)
-}
-
-# The `message_id` of display row `j` in a cut history whose System row has
-# been dropped: the identifier .fg_perturb_log() matches on. When the log
-# lacks complete ids, .fg_perturb_log() indexes by position, and display row
-# j is position j of the cut history.
-.fg_display_message_id <- function(cut_log, j) {
-  ids <- vapply(cut_log, function(m) as.integer(m$message_id %||% NA_integer_),
-                integer(1))
-  if (anyNA(ids)) as.integer(j) else ids[[j]]
-}
-
-.fg_transcript_csv <- function(transcript) {
-  transcript <- as.data.frame(transcript, stringsAsFactors = FALSE)
-  keep <- vapply(transcript, function(column) {
-    is.atomic(column) && !is.list(column)
-  }, logical(1))
-  transcript[, keep, drop = FALSE]
 }
 
 .fg_table_columns <- function(data, text_col = NULL, id_cols = NULL) {
@@ -225,13 +128,7 @@ run_focus_studio <- function(...) {
     text_col <- intersect(text_col, names(data))
   }
   if (is.null(id_cols)) {
-    id_cols <- intersect(
-      c(
-        "message_id", "response_id", "display_message_id", "log_index",
-        "perturb_message_id", "arm_id"
-      ),
-      names(data)
-    )
+    id_cols <- intersect(c("message_id", "response_id"), names(data))
   } else {
     id_cols <- intersect(id_cols, names(data))
   }
@@ -250,7 +147,13 @@ run_focus_studio <- function(...) {
                           digits = 3L, page_length = 8L, dom = NULL,
                           round_cols = character(), round_digits = 2L) {
   arranged <- .fg_table_columns(data, text_col, id_cols)
-  shown <- LLMR.shiny::as_display_table(arranged$data, digits = digits)
+  if (LLMR.shiny::is_demo_result(data)) {
+    for (column in arranged$text_col) {
+      arranged$data[[column]] <- paste("[DEMO]", arranged$data[[column]])
+    }
+  }
+  shown <- LLMR.shiny::as_display_table(arranged$data, max_rows = nrow(arranged$data),
+                                        digits = digits)
   round_cols <- intersect(round_cols, names(shown))
   if (length(round_cols)) {
     shown[round_cols] <- arranged$data[round_cols]
@@ -332,66 +235,6 @@ run_focus_studio <- function(...) {
   widget
 }
 
-.fg_timing_stats <- function(transcript) {
-  df <- if (is.data.frame(transcript)) {
-    transcript
-  } else if (is.list(transcript)) {
-    .fg_transcript_data(transcript)
-  } else {
-    data.frame()
-  }
-
-  wall_seconds <- NA_real_
-  if ("timestamp" %in% names(df)) {
-    timestamp <- if (inherits(df$timestamp, "POSIXt")) {
-      as.POSIXct(df$timestamp)
-    } else {
-      suppressWarnings(as.POSIXct(as.character(df$timestamp)))
-    }
-    timestamp <- timestamp[!is.na(timestamp)]
-    if (length(timestamp) >= 2L) {
-      wall_seconds <- as.numeric(
-        difftime(max(timestamp), min(timestamp), units = "secs")
-      )
-    }
-  }
-
-  speaker_stats <- data.frame(
-    speaker_id = character(),
-    messages_timed = integer(),
-    total_seconds = double(),
-    mean_seconds = double(),
-    stringsAsFactors = FALSE
-  )
-  if (all(c("speaker_id", "duration_s") %in% names(df))) {
-    duration <- suppressWarnings(as.numeric(df$duration_s))
-    speaker <- as.character(df$speaker_id)
-    keep <- is.finite(duration) & !is.na(speaker) & nzchar(speaker) &
-      speaker != "System"
-    if (any(keep)) {
-      ids <- unique(speaker[keep])
-      speaker_stats <- do.call(rbind, lapply(ids, function(id) {
-        values <- duration[keep & speaker == id]
-        data.frame(
-          speaker_id = id,
-          messages_timed = length(values),
-          total_seconds = sum(values),
-          mean_seconds = mean(values),
-          stringsAsFactors = FALSE
-        )
-      }))
-      rownames(speaker_stats) <- NULL
-    }
-  }
-
-  list(
-    wall_seconds = wall_seconds,
-    speaker_stats = speaker_stats,
-    has_wall_time = is.finite(wall_seconds),
-    has_durations = nrow(speaker_stats) > 0L
-  )
-}
-
 .fg_timing_plot <- function(speaker_stats) {
   plot_data <- rbind(
     data.frame(
@@ -437,69 +280,9 @@ run_focus_studio <- function(...) {
 # The example personas frame shipped with the package.
 .fg_personas <- function() FocusGroup::anes_2024_personas
 
-# Restrict the fields rendered into a persona while retaining the data
-# dictionary and demographic classification used by create_agents_from_data().
-.fg_persona_columns <- function(data, columns = NULL) {
-  if (is.null(columns) || identical(columns, names(data))) return(data)
-  columns <- intersect(as.character(columns), names(data))
-  out <- data[, columns, drop = FALSE]
-  demographic_fields <- intersect(
-    attr(data, "demographic_fields") %||% character(), columns
-  )
-  attr(out, "demographic_fields") <- demographic_fields
-  dictionary <- attr(data, "dictionary")
-  if (is.data.frame(dictionary) && "handle" %in% names(dictionary)) {
-    dictionary <- dictionary[dictionary$handle %in% columns, , drop = FALSE]
-  }
-  attr(out, "dictionary") <- dictionary
-  attr(out, "source") <- attr(data, "source")
-  attr(out, "n_demographics") <- length(demographic_fields)
-  attr(out, "n_attitudes") <- length(setdiff(
-    columns, c(demographic_fields, "ideology_score")
-  ))
-  out
-}
-
-# Render one row by the same demographic/survey split used to construct agents.
-.fg_persona_text <- function(data, row, columns = NULL) {
-  scoped <- .fg_persona_columns(data, columns)
-  row <- as.integer(row)
-  if (length(row) != 1L || is.na(row) || row < 1L || row > nrow(scoped)) {
-    return("Select a persona row to inspect its full text.")
-  }
-
-  demographic_cols <- intersect(
-    attr(scoped, "demographic_fields") %||% character(), names(scoped)
-  )
-  survey_cols <- setdiff(
-    names(scoped), c(demographic_cols, "ideology_score")
-  )
-  dictionary <- attr(scoped, "dictionary")
-  relabel <- function(columns) {
-    if (!is.data.frame(dictionary) ||
-        !all(c("handle", "question") %in% names(dictionary))) {
-      return(columns)
-    }
-    questions <- dictionary$question[match(columns, dictionary$handle)]
-    ifelse(is.na(questions), columns, questions)
-  }
-  values <- function(columns) {
-    if (!length(columns)) return(NULL)
-    x <- as.list(scoped[row, columns, drop = FALSE])
-    names(x) <- relabel(columns)
-    x
-  }
-
-  generate_persona(values(demographic_cols), values(survey_cols))
-}
-
-.fg_gui_phases <- function() {
-  c("Opening", "Icebreaker", "Engagement", "Exploration", "Closing")
-}
-
 # The compact moderator guide shown in the editor before a user changes it.
-.fg_gui_guide <- function(topic) {
-  list(
+.fg_gui_guide <- function(topic, templates = "default") {
+  guide <- list(
     Opening = "Welcome the participants and state the ground rules.",
     Icebreaker = paste0(
       "What first comes to mind when you think about ", topic, "?"
@@ -516,6 +299,12 @@ run_focus_studio <- function(...) {
     ),
     Closing = "Thank the participants and close the discussion."
   )
+  if (identical(templates, "plain")) {
+    # The plain guide leaves out the cues about agreement and division.
+    guide$Exploration <- .fg_extend_script_bank(.fg_templates(templates),
+      length(guide$Exploration), "Exploration", topic)
+  }
+  guide
 }
 
 .fg_guide_text <- function(questions) {
@@ -529,14 +318,8 @@ run_focus_studio <- function(...) {
 }
 
 .fg_guide_from_text <- function(values, included) {
-  phases <- .fg_gui_phases()
-  out <- stats::setNames(lapply(phases, function(phase) {
-    .fg_split_guide_text(values[[phase]] %||% "")
-  }), phases)
-  included <- vapply(phases, function(phase) {
-    isTRUE(included[[phase]])
-  }, logical(1))
-  out[included & lengths(out) > 0L]
+  out <- lapply(values, .fg_split_guide_text)
+  out[vapply(included[names(out)], isTRUE, logical(1)) & lengths(out) > 0L]
 }
 
 .fg_guide_editor_ui <- function(ns, topic = "public libraries") {
@@ -549,7 +332,7 @@ run_focus_studio <- function(...) {
         "Clear a field or remove its phase to skip it."
       )
     ),
-    lapply(.fg_gui_phases(), function(phase) {
+    lapply(names(defaults), function(phase) {
       key <- tolower(phase)
       bslib::card(
         class = "mb-2",
@@ -577,124 +360,431 @@ run_focus_studio <- function(...) {
   )
 }
 
-.fg_gui_run_plan <- function(guide, topic, n_participants, flow,
-                             max_participant_responses) {
-  script <- if (length(guide)) {
-    .fg_build_question_script(guide, topic)
-  } else {
-    list()
-  }
-  response_phases <- c(
-    "icebreaker_question", "engagement_question", "exploration_question"
-  )
-  phases <- if (length(script)) {
-    vapply(script, `[[`, character(1), "phase")
-  } else {
-    character()
-  }
-  question_rounds <- sum(phases %in% response_phases)
-  moderator_outputs <- length(script)
-  participant_outputs <- as.double(question_rounds) *
-    as.double(max_participant_responses)
-  desire_outputs <- if (identical(flow, "desire_based")) {
-    participant_outputs * as.double(n_participants)
-  } else {
-    0L
-  }
-  # The Studio runs with the default call-ons: at each point, at most one
-  # call-on line, delivered as written, and one reply per participant.
-  call_on_points <- length(.fg_call_on_points(.fg_call_on_names, phases)$items)
-  call_on_turns <- as.double(call_on_points) * as.double(n_participants)
-  # While the number of participants is not set, the counts that depend on
-  # it are unknown, not zero.
-  known <- !anyNA(c(desire_outputs, call_on_turns))
+# ---- Generation and progress ------------------------------------------------
+
+.fg_large_run_threshold <- 50L
+
+.fg_live_blocker <- function(shared) {
+  if (!identical(shared$mode(), "live")) return("Switch to Live mode to make model calls.")
+  if (!identical(LLMR::llm_log_active()$reuse, "only") && !isTRUE(shared$can_run()))
+    return("Set the selected provider's API key.")
+  if (!nzchar(trimws(shared$model() %|NA|% ""))) return("Enter a model in the sidebar.")
+  NULL
+}
+
+.fg_studio_config <- function(shared) {
+  config <- LLMR.shiny::build_llm_config(
+    shared$provider(), trimws(shared$model()), temperature = shared$temperature(),
+    max_tokens = shared$max_tokens(), reasoning_effort = shared$reasoning_effort())
+  cap <- config$model_params$max_tokens
+  if (!is.null(cap)) .fg_positive_whole(cap, "max_tokens")
+  config
+}
+
+.fg_log_notice <- function(logging) {
+  if (identical(logging$reuse, "only")) "The studio reads the log and sends nothing."
+  else if (isTRUE(logging$reuse)) "The studio reads matching replies and sends the rest."
+  else "The studio sends model calls and writes them to the log."
+}
+
+# Analysis actions share the source's log and draw counts. Each action
+# has its own call limit and usage total.
+.fg_studio_recorder <- function(log = new.env(parent = emptyenv())) {
+  remaining <- 0L
+  usage <- LLMR.shiny::usage_empty()
+  logging <- LLMR::llm_log_active()
   list(
-    calls = if (!moderator_outputs) {
-      0L
-    } else if (!known) {
-      NA_integer_
-    } else {
-      .fg_validate_estimate(
-        moderator_outputs + participant_outputs + desire_outputs +
-          call_on_turns + 1
-      )
+    start = function(session, limit) {
+      remaining <<- limit
+      if (is.null(log$path)) {
+        log$path <- tempfile(fileext = ".jsonl")
+        log$runner <- LLMR.shiny::build_runner("live", in_process = TRUE, log = log$path)
+        session$onSessionEnded(function() unlink(log$path))
+      }
+      log$path
     },
-    utterances = as.integer(moderator_outputs + participant_outputs +
-                              2 * call_on_turns),
-    moderator_turns = as.integer(moderator_outputs),
-    question_rounds = as.integer(question_rounds),
-    participant_outputs = as.integer(participant_outputs),
-    desire_calls = as.integer(desire_outputs),
-    call_on_turns = as.integer(call_on_turns),
-    phases = names(guide)
-  )
+    runner = function(experiments, ...) {
+      n <- nrow(experiments)
+      if (n > remaining) rlang::abort("The run reached its call limit.", class = "focusgroup_call_limit")
+      if (!identical(logging, LLMR::llm_log_active())) stop("Logging changed. Check the estimate.")
+      remaining <<- remaining - n
+      out <- tryCatch(log$runner(experiments, ...), error = function(e) {
+        usage[c("unknown", "sent_unknown", "received_unknown")] <<- NA_integer_
+        stop(e)
+      })
+      # Each row is a separate request, even when a provider omits IDs.
+      tryCatch({
+        rows <- out
+        rows$call_id <- seq_len(n)
+        usage <<- LLMR.shiny::usage_add(usage, LLMR.shiny::extract_token_counts(rows))
+      }, error = function(e) warning("Incomplete usage. ", conditionMessage(e), call. = FALSE))
+      out
+    },
+    value = function() usage,
+    finish = function(shared) {
+      tryCatch(shared$add_usage(usage), error = function(e)
+        shiny::showNotification(paste("Could not record usage.", conditionMessage(e)), type = "warning"))
+    })
 }
 
-# Build agents from chosen persona rows and run a focus group. `rows` are row
-# indices into `data` (empty selects a seeded sample of `n_participants`).
-.fg_run_from_personas <- function(topic, n_participants, rows, flow, message_mode,
-                                   seed, max_participant_responses,
-                                   config, data = NULL, persona_cols = NULL,
-                                   guide = NULL, .runner = NULL) {
-  data <- data %||% .fg_personas()
-  rendered <- .fg_persona_columns(data, persona_cols)
-  n <- if (length(rows)) length(unique(rows)) else n_participants
-  guide <- guide %||% .fg_gui_guide(topic)
-  plan <- .fg_gui_run_plan(guide, topic, n, flow, max_participant_responses)
-
-  # focusgroup.seed must be in place BEFORE the agents are built: the diverse
-  # draw inside create_agents_from_data() reads it. Setting it only around
-  # run_simulation() would leave the seed input inert on this path. The rows
-  # are selected inside create_agents_from_data() so that the roster records
-  # their positions in the persona table.
-  withr::local_options(list(focusgroup.message_mode = message_mode, focusgroup.seed = seed))
-  agents <- create_agents_from_data(rendered, n_participants = n,
-    rows = if (length(rows)) rows else NULL, config = config, .runner = .runner)
-  agents <- .fg_roster_provenance(agents, data, attr(agents, "source_rows"))
-  fg <- FocusGroup$new(topic = topic, purpose = paste("Explore perspectives on", topic),
-    agents = agents, moderator_id = "MOD",
-    turn_taking_flow = create_conversation_flow(flow, agents, "MOD"),
-    question_script = .fg_build_question_script(guide, topic),
-    max_participant_responses = max_participant_responses)
-  .fg_execute_session(fg, flow, message_mode, n, plan$calls)
+# Only session records and plain settings travel with a run. Numbered
+# files keep user-supplied arm names out of file paths.
+.fg_write_bundle <- function(file, sessions, log = NULL, mode, analysis = NULL, run = NULL) {
+  folder <- withr::local_tempdir()
+  files <- stats::setNames(sprintf("session-%03d.fg.jsonl", seq_along(sessions)), names(sessions))
+  for (i in seq_along(files)) writeLines(format(sessions[[i]]), file.path(folder, files[i]))
+  settings <- lapply(sessions, function(x) {
+    m <- x$metadata
+    m[intersect(names(m), c("topic", "flow", "flow_params", "message_mode", "template_set",
+      "seed", "group_id", "branch", "n_participants", "max_participant_responses",
+      "context_limit", "call_settings", "final_summary", "complete", "versions"))]
+  })
+  saveRDS(list(mode = mode, files = files, sessions = settings, run = run), file.path(folder, "settings.rds"))
+  writeLines(as.character(settings[[1]]$seed %||% NA_integer_), file.path(folder, "seed.txt"))
+  if (!is.null(analysis)) saveRDS(analysis, file.path(folder, "analysis.rds"))
+  destination <- file.path(folder, "log.jsonl")
+  if (is.null(log)) {
+    writeLines(character(), destination)
+  } else if (!file.copy(log, destination)) {
+    stop("Cannot copy the run log.", call. = FALSE)
+  }
+  script <- system.file("studio", "rebuild.R", package = "FocusGroup", mustWork = TRUE)
+  if (!file.copy(script, folder)) stop("Cannot copy the R script.", call. = FALSE)
+  zip::zipr(file, list.files(folder), root = folder)
 }
 
-# ---- run module (live: run a fresh focus group) -----------------------------
+.fg_settings_text <- function(provider, model, params) {
+  paste(provider, model, "| Temperature", params$temperature %||% "unset",
+        "| Output cap", params$max_tokens %||% params$max_completion_tokens %||%
+          params$max_output_tokens %||% "none",
+        "| Reasoning effort", params$reasoning_effort %||% "unset")
+}
+
+.fg_studio_notice <- function(w) {
+  shiny::showNotification(conditionMessage(w), type = "warning")
+  invokeRestart("muffleWarning")
+}
+
+# A preview owns the run it describes. Edits cannot change an active
+# run. A confirmation applies only to the preview that requested it.
+.fg_live_run <- function(input, output, session, shared, tab, prepare, err) {
+  ns <- session$ns
+  active <- shiny::reactiveVal(NULL)
+  pending <- shiny::reactiveVal(NULL)
+  sessions <- shiny::reactiveVal(list())
+  log_path <- shiny::reactiveVal(NULL)
+  run_record <- shiny::reactiveVal(NULL)
+  progress <- shiny::reactiveVal(NULL)
+  generation <- shiny::reactiveVal(0L)
+  busy <- shared$running
+  experiment <- tab == "experiment"
+  label <- if (experiment) "Continuation comparison" else "Focus group"
+
+  preview <- shiny::reactive({
+    generation()
+    warnings <- character()
+    tryCatch(withCallingHandlers({
+      config <- .fg_studio_config(shared)
+      recorder <- .fg_studio_recorder()
+      runner <- structure(recorder$runner, class = c("fg_turn_runner", "function"))
+      job <- prepare(config, runner)
+      attempts <- if (is.null(config$model_params$max_tokens)) 1 else 2
+      calls <- .fg_validate_estimate(job$estimated_calls * attempts)
+      list(job = job, calls = calls, recorder = recorder, logging = LLMR::llm_log_active(),
+           settings = .fg_settings_text(config$provider, config$model, .fg_call_settings(config)),
+           warnings = unique(warnings))
+    }, warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }), error = function(e) list(reason = conditionMessage(e), calls = NA_integer_))
+  })
+
+  reason <- shiny::reactive({
+    if (!is.null(busy())) return("A run is in progress.")
+    .fg_live_blocker(shared) %||% preview()$reason
+  })
+  output$cost_note <- shiny::renderUI({
+    p <- active() %||% preview()
+    if (!is.null(p$reason)) return(shiny::tags$p(class = "text-warning", p$reason))
+    job <- p$job
+    shiny::tags$div(class = "border rounded p-2 my-2",
+      shiny::tags$strong(sprintf("Maximum requests: %d", p$calls)),
+      shiny::tags$p(.fg_log_notice(p$logging)),
+      shiny::tags$p(class = "small mb-1", if (experiment) {
+        sprintf("%d groups, each with %d arms including the control.", job$n_groups, job$n_arms)
+      } else {
+        sprintf(paste("Groups: %d. Each guide includes %d questions for participants.",
+                      "Each group can produce up to %.0f utterances, including up to %.0f",
+                      "replies from participants called on by the moderator."),
+                job$n_groups, job$turns$questions, job$turns$utterances, job$turns$call_ons)
+      }),
+      shiny::tags$p(class = "small mb-1",
+        "The limit includes possible call-ons, interim summaries and retries of capped replies.",
+        if (!identical(p$logging$reuse, "only"))
+          sprintf("Runs above %d calls need confirmation.", .fg_large_run_threshold)),
+      if (identical(shared$mode(), "live")) shiny::tags$p(p$settings),
+      lapply(p$warnings, function(w) shiny::tags$p(class = "text-warning", w)))
+  })
+  shiny::observe({
+    if (!identical(shared$active_tab(), tab) || !is.null(busy())) return()
+    calls <- if (is.null(.fg_live_blocker(shared)) &&
+                 !identical(preview()$logging$reuse, "only")) preview()$calls else 0L
+    shiny::isolate(shared$set_plan(calls, label))
+  })
+  output$run_action <- shiny::renderUI({
+    if (!is.null(active())) {
+      return(shiny::actionButton(ns("stop"), "Stop after this turn", class = "btn-danger"))
+    }
+    why <- reason()
+    shiny::tagList(
+      shiny::actionButton(ns("run"), if (experiment) "Run continuations" else "Run focus group",
+                          class = "btn-primary", disabled = !is.null(why)),
+      if (!is.null(why)) shiny::tags$p(class = "text-muted small", why))
+  })
+
+  start <- function(p) {
+    if (!identical(p$logging, LLMR::llm_log_active())) {
+      generation(generation() + 1L)
+      return(err(shiny::tags$p("Logging changed. Check the estimate and run again.")))
+    }
+    if (!is.null(reason()) || !identical(p, preview())) {
+      err(shiny::tags$p(reason() %||% "The settings changed. Check the estimate and run again."))
+      return()
+    }
+    sessions(list())
+    shared$finished_session(NULL)
+    log_path(p$recorder$start(session, p$calls))
+    run_record(list(n_groups = p$job$n_groups, n_arms = p$job$n_arms,
+                    arms = p$job$arms, max_calls = p$calls, status = "running"))
+    progress(NULL)
+    err(NULL)
+    shared$set_plan(if (identical(p$logging$reuse, "only")) 0L else p$calls, label)
+    busy(tab)
+    active(p)
+    generation(generation() + 1L)
+  }
+
+  shiny::observeEvent(input$run, {
+    if (!is.null(reason())) {
+      err(shiny::tags$p(class = "text-warning", reason()))
+      return()
+    }
+    p <- preview()
+    if (identical(p$logging$reuse, "only") || p$calls <= .fg_large_run_threshold) return(start(p))
+    pending(p)
+    shiny::showModal(shiny::modalDialog(
+      title = "Confirm live run",
+      shiny::tags$p(sprintf("This run can make at most %d calls.", p$calls)),
+      shiny::tags$p(p$settings),
+      footer = shiny::tagList(shiny::modalButton("Cancel"),
+        shiny::actionButton(ns("confirm_run"), "Run", class = "btn-primary"))))
+  })
+  shiny::observeEvent(input$confirm_run, {
+    p <- shiny::req(pending())
+    pending(NULL)
+    shiny::removeModal()
+    start(p)
+  })
+
+  # Only the timer and a change of run can schedule a turn. In particular,
+  # rendering the growing transcript cannot schedule another call.
+  advance <- function(stop = FALSE) {
+    p <- active()
+    if (is.null(p)) return()
+    if (!identical(p$logging, LLMR::llm_log_active())) {
+      err(shiny::tags$p("Logging changed. Check the estimate and run again."))
+      stop <- TRUE
+    }
+    out <- LLMR.shiny::safe_llmr_call(
+      withCallingHandlers(p$job$advance(stop), warning = .fg_studio_notice),
+      p$job$fg$admin_config$provider)
+    r <- out$value$result
+    if (!is.null(r)) {
+      name <- paste("Group", r$metadata$group_id %||% 1L)
+      if (experiment) name <- paste(name, r$metadata$branch$arm, sep = " / ")
+      saved <- sessions()
+      saved[[name]] <- r
+      sessions(saved)
+    }
+    finished <- !out$ok || isTRUE(out$value$done)
+    error <- out$value$error
+    if (!out$ok) err(out$ui)
+    if (!is.null(error)) {
+      detail <- if (identical(LLMR.shiny::condition_category(error), "auth")) {
+        LLMR.shiny::safe_llmr_call(stop(error), r$metadata$provider)$ui
+      } else shiny::tags$pre(.fg_redact_secrets(conditionMessage(error)))
+      err(bslib::card(class = "border-warning", bslib::card_header("Partial session"),
+        bslib::card_body(paste("The session stopped during", r$metadata$failure$phase), detail)))
+    }
+    status <- if (stop) "Stopped" else if (!out$ok || !is.null(error)) "Failed" else
+      if (finished) "Finished" else "Running"
+    made <- p$recorder$value()$calls
+    progress(sprintf("%s. %d %s made, limit %d.", status, made,
+                     if (made == 1L) "call" else "calls", p$calls))
+    if (finished) {
+      run_record(utils::modifyList(run_record(), list(status = tolower(status), calls = made)))
+      active(NULL)
+      busy(NULL)
+      p$recorder$finish(shared)
+      saved <- sessions()
+      if (length(saved)) shared$finished_session(saved[[length(saved)]])
+    }
+  }
+  shiny::observeEvent(input$stop, advance(TRUE), priority = 100)
+  shiny::observe({
+    if (is.null(active())) return()
+    shiny::isolate(advance(!identical(shared$mode(), "live")))
+    if (!is.null(active())) shiny::invalidateLater(50, session)
+  })
+  output$progress <- shiny::renderText(progress())
+
+  result <- shiny::reactive({
+    saved <- sessions()
+    if (!length(saved)) return(NULL)
+    if (is.null(active()) && isTRUE(input$choose %in% names(saved))) return(saved[[input$choose]])
+    saved[[length(saved)]]
+  })
+  output$selection <- shiny::renderUI({
+    saved <- sessions()
+    if (is.null(active()) && length(saved) > 1L) {
+      shiny::selectInput(ns("choose"), "Session", choices = names(saved),
+                         selected = utils::tail(names(saved), 1L))
+    }
+  })
+  output$transcript <- DT::renderDT({
+    tr <- shiny::req(result())$transcript
+    .fg_datatable(tr[, c("message_id", "round", "speaker_id", "text")],
+                  text_col = "text", id_cols = "message_id", page_length = 10L)
+  })
+  output$diagnostics <- DT::renderDT({
+    .fg_datatable(.fg_studio_diagnostics(shiny::req(result())), dom = "t")
+  })
+  output$download_zip <- shiny::downloadHandler(
+    filename = "focus_group.zip",
+    content = function(file) {
+      shiny::req(is.null(active()))
+      if (length(sessions())) {
+        .fg_write_bundle(file, sessions(), log_path(), if (experiment) "continuation" else "live",
+                         run = run_record())
+      } else {
+        shiny::req(!experiment, identical(shared$mode(), "demo"))
+        demo <- focus_group_from_transcript(.fg_demo_transcript(), topic = "public libraries")
+        demo <- .fg_object_result(demo)
+        demo$metadata$run_mode <- "demo"
+        .fg_write_bundle(file, list(Demo = demo), mode = "demo")
+      }
+    })
+  output$download_jsonl <- shiny::downloadHandler(
+    filename = "focus_group.fg.jsonl",
+    content = function(file) writeLines(format(shiny::req(result())), file))
+  output$download_rds <- shiny::downloadHandler(
+    filename = "focus_group.rds",
+    content = function(file) saveRDS(.fg_sanitize_session(shiny::req(result())), file))
+  output$download_csv <- shiny::downloadHandler(
+    filename = "focus_group_transcript.csv",
+    content = function(file) {
+      utils::write.csv(.fg_transcript_csv(shiny::req(result())$transcript),
+                       file, row.names = FALSE, na = "")
+    })
+  shiny::observeEvent(input$analyze_this, {
+    r <- shiny::req(result())
+    shared$analysis_handoff(list(result = r, label = r$metadata$topic))
+  })
+  output$session_result <- shiny::renderUI({
+    r <- shiny::req(result())
+    m <- r$metadata
+    name <- paste("Group", m$group_id %||% 1L, m$branch$arm)
+    if (!is.null(active())) {
+      tr <- r$transcript
+      return(shiny::tagList(
+        shiny::tags$h5(name),
+        shiny::tags$p("Latest messages first"),
+        lapply(rev(seq_len(nrow(tr))), function(i) {
+          shiny::tags$p(shiny::tags$strong(tr$speaker_id[i]), tr$text[i])
+        })))
+    }
+    shiny::tagList(
+      shiny::tags$h5(paste(name, .fg_report_status(m))),
+      shiny::tags$p(LLMR::report(r)),
+      shiny::tags$p(.fg_settings_text(m$provider, m$model, m$call_settings$settings[[1]])),
+      shiny::tags$p("Seed", m$seed, "|", m$message_mode, "| Responses per question",
+                    m$max_participant_responses),
+      shiny::tags$h5(if (experiment) "Calls after the cut" else "Model calls"),
+      DT::DTOutput(ns("diagnostics")),
+      DT::DTOutput(ns("transcript")),
+      shiny::tags$h5("Usage"),
+      LLMR.shiny::text_block_output(ns("usage"), height = "9rem"),
+      shiny::uiOutput(ns("timing")),
+      shiny::tags$h5("Save or continue"),
+      shiny::downloadButton(ns("download_zip"), "Download full run (.zip)"),
+      shiny::tags$p("The zip includes all sessions and the records logged during this run. Keep it private."),
+      shiny::tags$details(shiny::tags$summary("Save just this session"),
+        shiny::downloadButton(ns("download_jsonl"), "Save session (.fg.jsonl)"),
+        shiny::downloadButton(ns("download_csv"), "Transcript (.csv)"),
+        shiny::downloadButton(ns("download_rds"), "R object (.rds)")),
+      shiny::actionButton(ns("analyze_this"), "Analyze this session"))
+  })
+  output$usage <- shiny::renderPrint({
+    r <- shiny::req(result())
+    usage <- r$usage
+    cat("Transcript rows:", nrow(r$transcript), "\n")
+    cat("Sent tokens:", .fg_usage_text(usage$sent, usage$unknown), "\n")
+    cat("Received tokens:", .fg_usage_text(usage$rec, usage$unknown), "\n")
+    cat("Total tokens:", .fg_usage_text(usage$total, usage$unknown), "\n")
+    cat(.fg_usage_note(usage$unknown))
+  })
+  timing <- shiny::reactive(.fg_timing_stats(shiny::req(result())$transcript))
+  output$timing <- shiny::renderUI({
+    shiny::tagList(shiny::tags$h5("Timing"),
+      shiny::tags$p(if (timing()$has_wall_time) {
+        sprintf("Session wall time: %.1f seconds.", timing()$wall_seconds)
+      } else "Session wall time is unavailable."),
+      if (!timing()$has_durations) shiny::tags$p("Per-speaker timing is unavailable.") else
+        shiny::tagList(DT::DTOutput(ns("timing_table")),
+          if (requireNamespace("ggplot2", quietly = TRUE)) {
+            shiny::plotOutput(ns("timing_plot"), height = "320px")
+          } else LLMR.shiny::install_guidance_ui("ggplot2", "Timing plot")))
+  })
+  output$timing_table <- DT::renderDT({
+    shiny::req(timing()$has_durations)
+    .fg_datatable(timing()$speaker_stats, id_cols = character(), dom = "tip",
+                  round_cols = c("total_seconds", "mean_seconds"))
+  })
+  output$timing_plot <- shiny::renderPlot({
+    shiny::req(timing()$has_durations, requireNamespace("ggplot2", quietly = TRUE))
+    print(.fg_timing_plot(timing()$speaker_stats))
+  })
+  list(active = active, result = result, sessions = sessions, progress = progress,
+       preview = preview)
+}
+
+# ---- Run module -------------------------------------------------------------
 
 .fg_run_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::uiOutput(ns("module_ui"))
 }
 
-# `run_fun` is an injection seam: defaults to run_focus_group(), overridden in
-# tests with a fake so the module can be exercised via shiny::testServer() with
-# no live call.
-.fg_run_server <- function(id, shared, run_fun = NULL, persona_run_fun = NULL) {
-  run_fun <- run_fun %||% FocusGroup::run_focus_group
-  persona_run_fun <- persona_run_fun %||% .fg_run_from_personas
+.fg_run_server <- function(id, shared) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-    result <- shiny::reactiveVal(NULL)
     err <- shiny::reactiveVal(NULL)
-    accounting_incomplete <- shiny::reactiveVal(FALSE)
-    pending_run <- shiny::reactiveVal(NULL)
-    warn_card <- function(m) bslib::card(class = "border-warning", bslib::card_body(m))
-    warn_user <- function(message, ui = warn_card(message)) {
-      err(ui)
-      shiny::showNotification(message, type = "warning")
-      invisible(NULL)
-    }
-
-    # The selectable persona table is the shared LLMR.shiny module: rows run
-    # liberal -> conservative, multi-select, returning the chosen row indices.
+    # Rows follow the liberal-to-conservative order of the bundled data.
+    # The picker returns the selected row indices.
     persona_rows <- LLMR.shiny::persona_selector_server(
       "personas", .fg_personas()
     )
 
+    defaults <- shiny::reactive({
+      topic <- trimws(input$topic %|NA|% "")
+      if (!nzchar(topic)) topic <- "public libraries"
+      .fg_gui_guide(topic, input$prompt_templates %||% "default")
+    })
     guide_edited <- shiny::reactiveValues()
     guide_last_default <- shiny::reactiveValues()
     initial_guide <- .fg_gui_guide("public libraries")
-    for (phase in .fg_gui_phases()) {
+    phases <- names(initial_guide)
+    for (phase in phases) {
       local({
         current_phase <- phase
         key <- tolower(current_phase)
@@ -713,14 +803,11 @@ run_focus_studio <- function(...) {
       })
     }
 
-    shiny::observeEvent(input$topic, {
-      topic <- trimws(input$topic %||% "")
-      if (!nzchar(topic)) topic <- "public libraries"
-      defaults <- .fg_gui_guide(topic)
-      for (phase in .fg_gui_phases()) {
+    shiny::observeEvent(defaults(), {
+      for (phase in phases) {
         key <- tolower(phase)
         if (!isTRUE(guide_edited[[key]])) {
-          value <- .fg_guide_text(defaults[[phase]])
+          value <- .fg_guide_text(defaults()[[phase]])
           guide_last_default[[key]] <- value
           shiny::updateTextAreaInput(
             session,
@@ -732,139 +819,22 @@ run_focus_studio <- function(...) {
     }, ignoreInit = TRUE)
 
     guide_for_run <- shiny::reactive({
-      topic <- trimws(input$topic %||% "")
-      if (!nzchar(topic)) topic <- "public libraries"
-      defaults <- .fg_gui_guide(topic)
-      values <- stats::setNames(lapply(.fg_gui_phases(), function(phase) {
+      values <- stats::setNames(lapply(phases, function(phase) {
         input[[paste0("guide_", tolower(phase))]] %||%
-          .fg_guide_text(defaults[[phase]])
-      }), .fg_gui_phases())
-      included <- stats::setNames(lapply(.fg_gui_phases(), function(phase) {
+          .fg_guide_text(defaults()[[phase]])
+      }), phases)
+      included <- stats::setNames(lapply(phases, function(phase) {
         input[[paste0("guide_", tolower(phase), "_included")]] %||% TRUE
-      }), .fg_gui_phases())
+      }), phases)
       .fg_guide_from_text(values, included)
     })
 
-    estimate_run <- function() {
-      p <- as.integer(input$n_participants %||% 3L)
-      selected_rows <- persona_rows()
-      if (identical(input$source %||% "synthetic", "anes") &&
-          length(selected_rows)) {
-        p <- length(selected_rows)
-      }
-      mr <- as.integer(input$max_resp %||% 1L)
-      topic <- trimws(input$topic %||% "")
-      if (!nzchar(topic)) topic <- "public libraries"
-      .fg_gui_run_plan(
-        guide_for_run(),
-        topic,
-        n_participants = p,
-        flow = input$flow %||% "round_robin",
-        max_participant_responses = mr
-      )
-    }
-
-    run_action_state <- shiny::reactive({
-      if (identical(shared$mode(), "demo")) {
-        return(list(
-          disabled = TRUE,
-          reason = "Switch to Live mode to run this focus group."
-        ))
-      }
-      if (!isTRUE(shared$can_run())) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Set the selected provider's API key in the environment to run",
-            "this focus group."
-          )
-        ))
-      }
-      if (!nzchar(trimws(shared$model() %||% ""))) {
-        return(list(
-          disabled = TRUE,
-          reason = "Enter a model in the sidebar to run this focus group."
-        ))
-      }
-      selected_rows <- persona_rows()
-      source <- input$source %||% "synthetic"
-      participants <- suppressWarnings(
-        as.numeric(input$n_participants %||% 3L)
-      )
-      if (!(identical(source, "anes") && length(selected_rows)) &&
-          (length(participants) != 1L || is.na(participants) ||
-           !is.finite(participants) || participants < 2L ||
-           participants > 6L || participants != floor(participants))) {
-        return(list(
-          disabled = TRUE,
-          reason = "Set participants to an integer from 2 through 6."
-        ))
-      }
-      max_responses <- suppressWarnings(
-        as.numeric(input$max_resp %||% 1L)
-      )
-      if (length(max_responses) != 1L || is.na(max_responses) ||
-          !is.finite(max_responses) || max_responses < 1L ||
-          max_responses > 3L || max_responses != floor(max_responses)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Set maximum responses to an integer from 1 through 3."
-        ))
-      }
-      seed <- suppressWarnings(as.numeric(input$seed %||% 110L))
-      if (length(seed) != 1L || !is.finite(seed) ||
-          seed < 0 || seed != floor(seed)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Set the seed to one nonnegative integer."
-        ))
-      }
-      if (!nzchar(trimws(input$topic %||% "public libraries"))) {
-        return(list(
-          disabled = TRUE,
-          reason = "Enter a topic to run this focus group."
-        ))
-      }
-      if (!length(guide_for_run())) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Include a guide phase with a moderator question or instruction",
-            "to run this focus group."
-          )
-        ))
-      }
-      persona_cols <- input$persona_cols
-      if (is.null(persona_cols)) persona_cols <- names(.fg_personas())
-      if (identical(input$source %||% "synthetic", "anes") &&
-          !length(persona_cols)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Select at least one persona column for ANES participants."
-        ))
-      }
-      list(disabled = FALSE, reason = NULL)
-    })
-
     output$module_ui <- shiny::renderUI({
-      demo_mode <- identical(shared$mode(), "demo")
       bslib::card(
         bslib::card_header("Run a focus group"),
         bslib::card_body(
           shiny::uiOutput(ns("err")),
-          shiny::tags$p(class = "text-muted",
-            if (demo_mode) {
-              paste(
-                "Configure a session and inspect the bundled example below.",
-                "The example is deterministic and makes no model or API calls."
-              )
-            } else {
-              paste(
-                "Run a moderated session, then download the saved focus group",
-                "for use in the Continuation Experiment tab.",
-                "The provider and model come from the sidebar."
-              )
-            }),
+          shiny::tags$p("Choose a guide and participants. Live runs use the settings in the sidebar."),
           bslib::accordion(
             id = ns("run_sections"),
             open = "study",
@@ -876,7 +846,12 @@ run_focus_studio <- function(...) {
                 "Topic",
                 value = "public libraries",
                 width = "100%"
-              )
+              ),
+              shiny::numericInput(ns("n_groups"), "Groups", value = 1, min = 1, step = 1),
+              shiny::selectInput(ns("prompt_templates"), "Template set",
+                choices = c("Default" = "default", "Plain" = "plain")),
+              shiny::tags$p("Default encourages dissent. Plain omits cues about agreement and style.",
+                            "Switching sets updates unedited exploration questions.")
             ),
             bslib::accordion_panel(
               "2. Discussion guide",
@@ -890,8 +865,7 @@ run_focus_studio <- function(...) {
                 ns("n_participants"),
                 "Participants",
                 value = 3,
-                min = 2,
-                max = 6,
+                min = 1,
                 step = 1
               ),
               shiny::radioButtons(
@@ -967,7 +941,7 @@ run_focus_studio <- function(...) {
                   shiny::tagList(
                     "Message construction ",
                     LLMR.shiny::help_tip(
-                      "Role flip preserves each speaker's voice; flat sends one labeled transcript prompt."
+                      "Role flip separates speakers by role. Flat sends one labeled transcript."
                     )
                   ),
                   choices = c("Role flip" = "roleflip", "Flat" = "flat"),
@@ -983,7 +957,6 @@ run_focus_studio <- function(...) {
                   ),
                   value = 1,
                   min = 1,
-                  max = 3,
                   step = 1
                 ))
               ),
@@ -1001,37 +974,10 @@ run_focus_studio <- function(...) {
             )
           ),
           shiny::uiOutput(ns("cost_note")),
-          if (demo_mode) {
-            shiny::tags$p(
-              class = "text-muted small",
-              "Switch to Live mode to run this configuration."
-            )
-          } else if (!shared$can_run()) {
-            LLMR.shiny::live_run_blocker_ui(shared$key())
-          },
           shiny::uiOutput(ns("run_action")),
-          shiny::tags$hr(),
-          shiny::uiOutput(ns("results"))
-        )
-      )
-    })
-
-    output$run_action <- shiny::renderUI({
-      action_state <- run_action_state()
-      shiny::tagList(
-        shiny::actionButton(
-          ns("run"),
-          "Run focus group",
-          class = "btn-primary",
-          disabled = action_state$disabled
-        ),
-        if (action_state$disabled) {
-          shiny::tags$p(
-            class = "text-muted small mt-2",
-            action_state$reason
-          )
-        }
-      )
+          shiny::textOutput(ns("progress")),
+          shiny::tags$hr(), shiny::uiOutput(ns("selection")),
+          shiny::uiOutput(ns("session_result")), shiny::uiOutput(ns("results"))))
     })
 
     output$err <- shiny::renderUI(err())
@@ -1060,732 +1006,73 @@ run_focus_studio <- function(...) {
       rows <- persona_rows()
       shiny::req(length(rows))
       row <- as.integer(input$persona_detail_row %||% utils::tail(rows, 1L))
-      columns <- input$persona_cols
-      if (is.null(columns)) columns <- names(.fg_personas())
-      .fg_persona_text(.fg_personas(), row, columns)
+      p <- run$preview()
+      shiny::validate(shiny::need(!is.null(p$job), p$reason))
+      agents <- p$job$fg$agents
+      id <- names(attr(agents, "source_rows"))[match(row, attr(agents, "source_rows"))]
+      shiny::req(!is.na(id))
+      agent <- .fg_copy_agent(agents[[id]])
+      agent$prompt_templates <- p$job$fg$prompt_templates
+      agent$persona_description
     })
 
-    plan_label <- function(plan) {
-      sprintf(
-        paste(
-          "Focus group, %d moderator turns and up to %d transcript",
-          "utterances; retries excluded"
-        ),
-        plan$moderator_turns,
-        plan$utterances
-      )
-    }
-
-    output$guide_preview <- shiny::renderUI({
-      plan <- estimate_run()
-      if (!plan$moderator_turns) {
-        return(shiny::tags$p(
-          class = "text-warning small",
-          "The current guide has no moderator turns. Include a non-empty phase before running."
-        ))
-      }
-      shiny::tags$p(
-        class = "text-muted small",
-        sprintf(
-          paste(
-            "Current guide: %d included phase(s), %d moderator turn(s),",
-            "and %d participant-facing question(s)."
-          ),
-          length(plan$phases),
-          plan$moderator_turns,
-          plan$question_rounds
-        )
-      )
-    })
-
-    output$cost_note <- shiny::renderUI({
-      flow <- input$flow %||% "round_robin"
-      extra <- if (identical(flow, "desire_based"))
-        paste(
-          "Desire based adds one scoring call per eligible participant",
-          "before each response."
-        ) else ""
-      plan <- estimate_run()
-      scale <- if (is.na(plan$calls)) {
-        "Set the number of participants to see the planned API calls."
-      } else if (identical(shared$mode(), "demo")) {
-        sprintf(
-          "In Live mode, this configuration would make %d API calls and produce up to %d transcript utterances.",
-          plan$calls, plan$utterances
-        )
-      } else {
-        sprintf(
-          "This configuration plans %d API calls and up to %d transcript utterances.",
-          plan$calls, plan$utterances
-        )
-      }
-      shiny::tags$div(
-        class = "border rounded p-2 my-2",
-        shiny::tags$strong("Run preview"),
-        shiny::tags$p(
-          class = "text-muted small mb-0",
-          paste(
-            scale,
-            sprintf(
-              "The guide contains %d moderator turns in %d included phases.",
-              plan$moderator_turns,
-              length(plan$phases)
-            ),
-            if (!is.na(plan$call_on_turns) && plan$call_on_turns > 0L) sprintf(
-              paste("The plan counts up to %d replies from participants the",
-                    "moderator calls on because they have not spoken."),
-              plan$call_on_turns
-            ),
-            "Retries and incomplete-utterance continuations are excluded and can add calls.",
-            sprintf(
-              "Live runs above %d planned calls require confirmation.",
-              .fg_large_run_threshold
-            ),
-            extra
-          )
-        )
-      )
-    })
-
-    shiny::observe({
-      if (!identical(shared$active_tab(), "run")) return()
-      plan <- estimate_run()
-      if (identical(shared$mode(), "live") && !is.na(plan$calls)) {
-        shared$set_plan(plan$calls, plan_label(plan))
-      } else {
-        shared$set_plan(0L)
-      }
-    })
-
-    prepare_run <- function() {
-      err(NULL)
-      result(NULL)
-      pending_run(NULL)
-      if (identical(shared$mode(), "demo")) {
-        warn_user("Switch to Live mode to run a focus group.")
-        return(NULL)
-      }
-      if (!isTRUE(shared$can_run())) {
-        warn_user(
-          "Live mode requires an API key for the selected provider.",
-          LLMR.shiny::live_run_blocker_ui(shared$key())
-        )
-        return(NULL)
-      }
-
-      topic <- trimws(input$topic %||% "")
-      if (!nzchar(topic)) {
-        warn_user("Enter a topic before running the focus group.")
-        return(NULL)
-      }
+    prepare <- function(config, runner) {
+      topic <- trimws(input$topic %||% "public libraries")
       guide <- guide_for_run()
-      if (!length(guide)) {
-        warn_user(
-          "Include at least one guide phase with a moderator question or instruction."
-        )
-        return(NULL)
-      }
-      model <- trimws(shared$model() %||% "")
-      if (!nzchar(model)) {
-        warn_user("Enter a model in the sidebar before running the focus group.")
-        return(NULL)
-      }
-      provider <- shared$provider()
-      cfg_result <- LLMR.shiny::safe_llmr_call(
-        LLMR.shiny::build_llm_config(
-          provider,
-          model,
-          temperature = shared$temperature(),
-          max_tokens = shared$max_tokens(),
-          reasoning_effort = shared$reasoning_effort()
-        ),
-        provider
-      )
-      if (!cfg_result$ok) {
-        err(cfg_result$ui)
-        return(NULL)
-      }
-
-      plan <- estimate_run()
-      shared$set_plan(plan$calls, plan_label(plan))
-      persona_cols <- input$persona_cols
-      if (is.null(persona_cols)) persona_cols <- names(.fg_personas())
-      if (identical(input$source %||% "synthetic", "anes") &&
-          !length(persona_cols)) {
-        warn_user("Select at least one persona column for ANES participants.")
-        return(NULL)
-      }
-      list(
-        topic = topic,
-        provider = provider,
-        config = cfg_result$value,
-        plan = plan,
-        guide = guide,
-        source = input$source %||% "synthetic",
-        n_participants = as.integer(input$n_participants %||% 3L),
-        rows = persona_rows(),
-        persona_cols = persona_cols,
-        flow = input$flow %||% "round_robin",
-        message_mode = input$message_mode %||% "roleflip",
-        seed = as.integer(input$seed %||% 110L),
-        max_responses = as.integer(input$max_resp %||% 1L)
-      )
-    }
-
-    execute_run <- function(request) {
-      planned <- request$plan$calls
-      recorder <- .fg_usage_recorder(LLMR.shiny::build_runner("live"), safe = TRUE)
-      on.exit(.fg_account_action(recorder, shared, accounting_incomplete), add = TRUE)
-      completed <- 0L
-      run_output <- shiny::withProgress(
-        message = "Running Focus Group", value = 0,
-        {
-          live_runner <- recorder$runner
-          progress_runner <- function(experiments, ...) {
-            rows <- lapply(seq_len(NROW(experiments)), function(i) {
-              out <- live_runner(experiments[i, , drop = FALSE], ...)
-              before <- completed
-              completed <<- completed + 1L
-              amount <- (
-                min(completed, planned) - min(before, planned)
-              ) / planned
-              detail <- if (completed <= planned) {
-                sprintf(
-                  "Completed %d of an estimated %d API calls",
-                  completed, planned
-                )
-              } else {
-                sprintf(
-                  "Completed %d API calls; %d were estimated",
-                  completed, planned
-                )
-              }
-              shiny::incProgress(amount, detail = detail)
-              out
-            })
-            do.call(rbind, rows)
-          }
-
-          res <- if (identical(request$source, "anes")) {
-            LLMR.shiny::safe_llmr_call(
-              persona_run_fun(
-                topic = request$topic,
-                n_participants = request$n_participants,
-                rows = request$rows,
-                flow = request$flow,
-                message_mode = request$message_mode,
-                seed = request$seed,
-                max_participant_responses = request$max_responses,
-                config = request$config,
-                persona_cols = request$persona_cols,
-                guide = request$guide,
-                .runner = progress_runner
-              ),
-              request$provider
-            )
-          } else {
-            LLMR.shiny::safe_llmr_call(
-              run_fun(
-                topic = request$topic,
-                config = request$config,
-                n_participants = request$n_participants,
-                guide = request$guide,
-                flow = request$flow,
-                seed = request$seed,
-                message_mode = request$message_mode,
-                verbose = FALSE,
-                max_participant_responses = request$max_responses,
-                confirm = TRUE,
-                .runner = progress_runner
-              ),
-              request$provider
-            )
-          }
-          if (isTRUE(res$ok) && completed < planned) {
-            shiny::incProgress(
-              (planned - completed) / planned,
-              detail = if (completed > 0L) {
-                sprintf(
-                  "Run complete after %d API calls; %d were estimated",
-                  completed, planned
-                )
-              } else {
-                "Run complete"
-              }
-            )
-          }
-          list(
-            result = res,
-            completed = completed
-          )
+      rows <- persona_rows()
+      anes <- identical(input$source, "anes")
+      n <- if (anes && length(rows)) length(unique(rows)) else input$n_participants %||% 3L
+      fields <- input$persona_cols
+      if (anes && !length(fields)) stop("Select persona columns for the participants.", call. = FALSE)
+      flow <- input$flow %||% "round_robin"
+      mode <- .fg_message_mode(input$message_mode %||% "roleflip")
+      responses <- input$max_resp %||% 1L
+      templates <- input$prompt_templates %||% "default"
+      groups <- input$n_groups %||% 1L
+      one_group <- function(seed) {
+        agents <- NULL
+        if (anes) {
+          data <- .fg_personas()
+          selected <- data[, fields, drop = FALSE]
+          attr(selected, "dictionary") <- attr(data, "dictionary")
+          agents <- withr::with_options(list(focusgroup.seed = seed),
+            create_agents_from_data(selected, n, config,
+              demographic_cols = attr(data, "demographic_fields"),
+              rows = if (length(rows)) rows else NULL))
+          agents <- .fg_roster_provenance(agents, data, attr(agents, "source_rows"))
         }
-      )
-
-      res <- run_output$result
-      if (!res$ok) {
-        if (inherits(res$error, "focusgroup_incomplete_session")) {
-          res$value <- res$error$partial
-          err(.fg_partial_banner(res$error))
-        } else {
-          err(res$ui)
-          return()
-        }
+        run_focus_group(topic, config, n_participants = n, agents = agents,
+          guide = guide, flow = flow, message_mode = mode, seed = seed,
+          max_participant_responses = responses, prompt_templates = templates,
+          verbose = FALSE, .runner = runner)
       }
-      result(res$value)
-      if (is.function(shared$finished_session)) {
-        shared$finished_session(res$value)
-      }
+      .fg_turn_groups(one_group, groups, input$seed %||% 110L)
     }
-
-    shiny::observeEvent(input$run, {
-      request <- prepare_run()
-      if (is.null(request)) return()
-      if (request$plan$calls > .fg_large_run_threshold) {
-        pending_run(request)
-        shiny::showModal(shiny::modalDialog(
-          title = "Confirm Large Live Run",
-          shiny::tags$p(sprintf(
-            "This run plans %d API calls and up to %d transcript utterances.",
-            request$plan$calls, request$plan$utterances
-          )),
-          shiny::tags$p(
-            "Retries and incomplete-utterance continuations are excluded and can add calls."
-          ),
-          footer = shiny::tagList(
-            shiny::modalButton("Cancel"),
-            shiny::actionButton(
-              ns("confirm_run"),
-              sprintf("Run %d Calls", request$plan$calls),
-              class = "btn-primary"
-            )
-          ),
-          easyClose = FALSE
-        ))
-        return()
-      }
-      execute_run(request)
+    run <- .fg_live_run(input, output, session, shared, "run", prepare, err)
+    result <- run$result
+    output$guide_preview <- shiny::renderUI({
+      guide <- guide_for_run()
+      shiny::tags$p(sprintf("The guide has %d phases and %d moderator turns.",
+                            length(guide), sum(lengths(guide))))
     })
-
-    shiny::observeEvent(input$confirm_run, {
-      request <- pending_run()
-      shiny::req(request)
-      pending_run(NULL)
-      shiny::removeModal()
-      execute_run(request)
-    })
-
-    # The RDS keeps the agents and session state needed by continuation work.
-    # It is sanitized first: no model configurations (a config may carry a
-    # literal key) and no runner closures leave the session.
-    output$download_rds <- shiny::downloadHandler(
-      filename = function() "focus_group.rds",
-      content = function(file)
-        saveRDS(.fg_sanitize_session(result()$focus_group), file))
-
-    output$download_csv <- shiny::downloadHandler(
-      filename = function() "focus_group_transcript.csv",
-      content = function(file) {
-        utils::write.csv(
-          .fg_transcript_csv(result()$transcript),
-          file,
-          row.names = FALSE,
-          na = ""
-        )
-      }
-    )
-
-    shiny::observeEvent(input$analyze_this, {
-      finished <- if (is.function(shared$finished_session)) {
-        shared$finished_session()
-      } else {
-        result()
-      }
-      shiny::req(finished)
-      if (is.function(shared$analysis_handoff)) {
-        shared$analysis_handoff(list(
-          result = finished,
-          label = paste0(
-            "Finished run: ",
-            finished$focus_group$topic %||% "Untitled session"
-          )
-        ))
-      }
-    })
-
     output$results <- shiny::renderUI({
-      r <- result()
-      # In demo mode (or before any run) show the static example transcript so a
-      # user can see the shape of the output without spending anything.
-      if (is.null(r)) {
-        if (identical(shared$mode(), "demo")) {
-          return(shiny::tagList(
-            shiny::tags$h5("Example transcript (demo)"),
-            DT::DTOutput(ns("demo_transcript"))))
-        }
-        return(shiny::tags$p(
-          class = "text-muted",
-          "Run the configured focus group to produce a transcript."
-        ))
-      }
-      timing <- .fg_timing_stats(r$transcript)
-      shiny::tagList(
-        shiny::tags$h5("Transcript"), DT::DTOutput(ns("transcript")),
-        shiny::tags$h5("Usage"),
-        LLMR.shiny::text_block_output(ns("usage"), height = "9rem"),
-        shiny::tags$h5("Timing"),
-        if (timing$has_wall_time) {
-          shiny::tags$p(sprintf(
-            "Total session wall time: %.1f seconds.",
-            timing$wall_seconds
-          ))
-        } else {
-          shiny::tags$p(
-            class = "text-muted",
-            "Total session wall time is unavailable because the transcript lacks two valid timestamps."
-          )
-        },
-        if (timing$has_durations) {
-          shiny::tagList(
-            DT::DTOutput(ns("timing_table")),
-            if (requireNamespace("ggplot2", quietly = TRUE)) {
-              shiny::plotOutput(ns("timing_plot"), height = "320px")
-            } else {
-              LLMR.shiny::install_guidance_ui(
-                "ggplot2", "Timing plot"
-              )
-            }
-          )
-        } else {
-          shiny::tags$p(
-            class = "text-muted",
-            "Per-speaker timing is unavailable because no messages contain duration_s values."
-          )
-        },
-        shiny::tags$h5("Save or continue"),
-        shiny::tags$p(
-          class = "text-muted small",
-          paste(
-            "The .rds preserves the whole session and can be reloaded in the",
-            "Continuation experiment tab. The CSV contains transcript rows",
-            "only for spreadsheets and other tools; it cannot reload or",
-            "continue a session."
-          )
-        ),
-        bslib::layout_column_wrap(
-          width = 1 / 3,
-          shiny::downloadButton(
-            ns("download_rds"), "Download full session (.rds)"
-          ),
-          shiny::downloadButton(
-            ns("download_csv"), "Download transcript (.csv)"
-          ),
-          shiny::actionButton(
-            ns("analyze_this"), "Analyze this session",
-            class = "btn-secondary"
-          )
-        ))
+      if (!is.null(result())) return(NULL)
+      if (identical(shared$mode(), "demo")) {
+        shiny::tagList(LLMR.shiny::demo_banner_ui(), DT::DTOutput(ns("demo_transcript")),
+                       shiny::downloadButton(ns("download_zip"), "Download demo (.zip)"))
+      } else if (!is.null(.fg_live_blocker(shared)) && !isTRUE(shared$can_run())) LLMR.shiny::live_run_blocker_ui(shared$key())
     })
-
     output$demo_transcript <- DT::renderDT({
-      .fg_datatable(
-        .fg_demo_transcript(),
-        text_col = "text",
-        id_cols = character(),
-        page_length = 8L
-      )
+      .fg_datatable(LLMR.shiny::annotate_demo_result(.fg_demo_transcript()),
+                    text_col = "text", id_cols = character())
     })
-
-    output$transcript <- DT::renderDT({
-      shiny::req(result())
-      tr <- result()$transcript
-      cols <- intersect(c("message_id", "round", "speaker_id", "text"), names(tr))
-      .fg_datatable(
-        tr[, cols, drop = FALSE],
-        text_col = "text",
-        id_cols = "message_id",
-        page_length = 10L
-      )
-    })
-
-    output$usage <- shiny::renderPrint({
-      shiny::req(result())
-      usage <- result()$usage
-      cat("Transcript utterances:", nrow(result()$transcript), "\n")
-      cat("Sent tokens:", .fg_usage_text(usage$sent, usage$unknown), "\n")
-      cat("Received tokens:", .fg_usage_text(usage$rec, usage$unknown), "\n")
-      cat("Total tokens:", .fg_usage_text(usage$total, usage$unknown), "\n")
-      cat(.fg_usage_note(usage$unknown))
-    })
-
-    output$timing_table <- DT::renderDT({
-      shiny::req(result())
-      timing <- .fg_timing_stats(result()$transcript)
-      shiny::req(timing$has_durations)
-      .fg_datatable(
-        timing$speaker_stats,
-        id_cols = character(),
-        page_length = 8L,
-        dom = "tip",
-        round_cols = c("total_seconds", "mean_seconds"),
-        round_digits = 2L
-      )
-    })
-
-    output$timing_plot <- shiny::renderPlot({
-      shiny::req(result(), requireNamespace("ggplot2", quietly = TRUE))
-      timing <- .fg_timing_stats(result()$transcript)
-      shiny::req(timing$has_durations)
-      print(.fg_timing_plot(timing$speaker_stats))
-    })
+    run
   })
 }
 
-# ---- continuation logic (built on the existing API) -------------------------
-
-# Render a conversation log slice to the history string the run loop itself uses.
-.fg_history_string <- function(log) {
-  format_conversation_history(log)
-}
-
-.fg_perturb_log <- function(log, message_index, new_text) {
-  ids <- vapply(log, function(m) as.integer(m$message_id %||% NA_integer_),
-                integer(1))
-  if (!anyNA(ids)) {
-    hit <- match(as.integer(message_index), ids)
-    if (is.na(hit)) {
-      stop("`perturb_message_id` is not a message_id in the cut history.",
-           call. = FALSE)
-    }
-    message_index <- hit
-  }
-  if (message_index >= 1L && message_index <= length(log)) {
-    log[[message_index]]$text <- new_text
-  }
-  log
-}
-
-# Generate one continuation utterance; clone the agent so counters/history do not
-# leak across branches. `conversation_log` (the cut prefix for this branch) is
-# forwarded so the continuation uses the SAME message construction (role-flip by
-# default) as the main run loop, instead of always falling back to flat.
-.fg_generate_once <- function(agent, topic, history_string, template,
-                              question = "N/A", summary = "N/A",
-                              phase = "exploration_question", max_tokens = 220L,
-                              conversation_log = NULL, config = NULL,
-                              .runner = NULL) {
-  a <- if (inherits(agent, "R6")) agent$clone(deep = TRUE) else agent
-  # An FGAgent saved by an earlier version carries that version's methods,
-  # which record usage without its completeness. Rebuild it with the current
-  # class and copy its persona fields as saved, so the prompt is unchanged; a
-  # subclass is used as saved.
-  if (identical(class(agent), c("FGAgent", "R6")) &&
-      !"tokens_total_agent" %in% names(agent)) {
-    a <- FGAgent$new(agent$id,
-      list(direct_persona_description = agent$persona_description),
-      config = config %||% agent$config, is_moderator = isTRUE(agent$is_moderator),
-      .runner = .runner %||% agent$.runner)
-    for (field in c("persona_description", "communication_style_instruction",
-                    "role", "demographics", "survey_responses", "history")) {
-      if (field %in% names(agent)) a[[field]] <- agent[[field]]
-    }
-  }
-  if (!is.null(config)) a$config <- config
-  if (!is.null(.runner)) a$.runner <- .runner
-  a$generate_utterance(
-    topic = topic, conversation_history_string = history_string,
-    utterance_prompt_template = template, max_tokens_utterance = max_tokens,
-    current_moderator_question = question, conversation_summary_so_far = summary,
-    current_phase = phase, conversation_log = conversation_log)
-}
-
-.fg_utterance_text <- function(x) {
-  if (is.character(x)) return(paste(x, collapse = "\n"))
-  if (is.list(x)) for (f in c("text", "utterance", "response_text", "content"))
-    if (!is.null(x[[f]]) && is.character(x[[f]])) return(x[[f]])
-  paste(utils::capture.output(print(x)), collapse = "\n")
-}
-
-.fg_run_experiment_many <- function(
-    fg, log, speaker_id, perturb_message_id, arms, runs_per_arm = 1L,
-    question = "N/A", summary = NULL, phase = NULL, config = NULL,
-    .runner = NULL, .progress = NULL) {
-  agent <- fg$agents[[speaker_id]]
-  if (is.null(agent)) stop("No agent with id '", speaker_id, "'.", call. = FALSE)
-  if (!is.data.frame(arms) || !all(c("label", "text") %in% names(arms)) ||
-      !nrow(arms)) {
-    stop("`arms` must contain at least one treatment label and text.",
-         call. = FALSE)
-  }
-  arms$label <- trimws(as.character(arms$label))
-  arms$text <- trimws(as.character(arms$text))
-  if (any(!nzchar(arms$label)) || any(!nzchar(arms$text))) {
-    stop("Every treatment arm must have a non-empty label and text.",
-         call. = FALSE)
-  }
-  if (anyDuplicated(arms$label)) {
-    stop("Treatment arm labels must be unique.", call. = FALSE)
-  }
-  if (!is.numeric(runs_per_arm) || length(runs_per_arm) != 1L ||
-      is.na(runs_per_arm) || !is.finite(runs_per_arm) ||
-      runs_per_arm < 1L || runs_per_arm != floor(runs_per_arm)) {
-    stop("`runs_per_arm` must be one positive integer.", call. = FALSE)
-  }
-  runs_per_arm <- as.integer(runs_per_arm)
-
-  # Replay the saved message construction without mutating the loaded session.
-  saved_mode <- fg$message_mode %||%
-    getOption("focusgroup.message_mode", "roleflip")
-  old_mode <- getOption("focusgroup.message_mode")
-  options(focusgroup.message_mode = saved_mode)
-  on.exit(options(focusgroup.message_mode = old_mode), add = TRUE)
-  template <- .fg_pick_template(fg$prompt_templates, "utterance", mode = saved_mode)
-  max_tokens <- max(fg$max_tokens_utterance %||% 160L, 220L)
-  # The session's interim summary may cover turns AFTER the cut (it was
-  # written at the end of the full run), so injecting it would leak
-  # post-cut information into both arms. The cut history alone is the
-  # evidence; no summary is supplied unless the caller passes one.
-  if (is.null(summary)) summary <- "N/A"
-  if (is.null(phase)) {
-    phase <- if (length(log)) log[[length(log)]]$phase %||% "exploration_question"
-             else "exploration_question"
-  }
-
-  histories <- c(
-    list(list(
-      arm_id = "control",
-      arm_label = "Control",
-      is_control = TRUE,
-      log = log
-    )),
-    lapply(seq_len(nrow(arms)), function(i) {
-      list(
-        arm_id = paste0("treatment_", i),
-        arm_label = arms$label[[i]],
-        is_control = FALSE,
-        log = .fg_perturb_log(
-          log, as.integer(perturb_message_id), arms$text[[i]]
-        )
-      )
-    })
-  )
-
-  rows <- vector("list", length(histories) * runs_per_arm)
-  out_index <- 0L
-  claim <- if (inherits(fg, "FocusGroup")) fg$.__enclos_env__$private$claim_handles
-  if (is.function(claim)) claim()
-  for (history in histories) {
-    # The agent reads the cut log as it read the session: speakers under
-    # their handles.
-    history$log <- .fg_agent_log(fg, history$log)
-    history_string <- .fg_history_string(history$log)
-    for (run_id in seq_len(runs_per_arm)) {
-      response <- .fg_generate_once(
-        agent = agent,
-        topic = fg$topic,
-        history_string = history_string,
-        template = template,
-        question = question,
-        summary = summary,
-        phase = phase,
-        max_tokens = max_tokens,
-        conversation_log = history$log,
-        config = config,
-        .runner = .runner
-      )
-      meta <- if (is.list(response)) response$meta %||% list() else list()
-      out_index <- out_index + 1L
-      rows[[out_index]] <- data.frame(
-        speaker_id = speaker_id,
-        perturb_message_id = as.integer(perturb_message_id),
-        arm_id = history$arm_id,
-        arm_label = history$arm_label,
-        is_control = history$is_control,
-        run_id = as.integer(run_id),
-        response_text = .fg_utterance_text(response),
-        sent_tokens = meta$sent_tokens %||% NA_integer_,
-        rec_tokens = meta$rec_tokens %||% NA_integer_,
-        total_tokens = meta$total_tokens %||% NA_integer_,
-        duration_s = as.numeric(meta$duration_s %||% NA_real_),
-        stringsAsFactors = FALSE
-      )
-      if (is.function(.progress)) {
-        .progress(sprintf(
-          "%s response, run %d, complete",
-          history$arm_label,
-          run_id
-        ))
-      }
-    }
-  }
-  do.call(rbind, rows)
-}
-
-# Backward-compatible paired helper used by the direct continuation tests.
-.fg_run_experiment <- function(fg, log, speaker_id, perturb_message_id,
-                               perturb_text,
-                               question = "N/A", summary = NULL, phase = NULL,
-                               config = NULL, .runner = NULL,
-                               .progress = NULL) {
-  progress <- if (is.function(.progress)) {
-    function(detail) {
-      if (grepl("^Control", detail)) {
-        .progress("Control response complete")
-      } else {
-        .progress("Perturbed response complete")
-      }
-    }
-  } else {
-    NULL
-  }
-  responses <- .fg_run_experiment_many(
-    fg = fg,
-    log = log,
-    speaker_id = speaker_id,
-    perturb_message_id = perturb_message_id,
-    arms = data.frame(
-      label = "Perturbed",
-      text = perturb_text,
-      stringsAsFactors = FALSE
-    ),
-    runs_per_arm = 1L,
-    question = question,
-    summary = summary,
-    phase = phase,
-    config = config,
-    .runner = .runner,
-    .progress = progress
-  )
-  list(
-    speaker_id = speaker_id,
-    perturb_message_id = as.integer(perturb_message_id),
-    control = responses$response_text[responses$is_control][[1]],
-    perturbed = responses$response_text[!responses$is_control][[1]]
-  )
-}
-
-.fg_experiment_summary <- function(responses) {
-  words <- .fg_word_count(responses$response_text)
-  ids <- unique(responses$arm_id)
-  do.call(rbind, lapply(ids, function(id) {
-    keep <- responses$arm_id == id
-    values <- words[keep]
-    data.frame(
-      arm = responses$arm_label[which(keep)[[1]]],
-      runs = length(values),
-      mean_words = mean(values),
-      sd_words = if (length(values) > 1L) stats::sd(values) else NA_real_,
-      min_words = min(values),
-      max_words = max(values),
-      stringsAsFactors = FALSE
-    )
-  }))
-}
-
 .fg_experiment_plot <- function(responses) {
-  plot_data <- responses
-  plot_data$words <- .fg_word_count(plot_data$response_text)
   ggplot2::ggplot(
-    plot_data,
+    responses,
     ggplot2::aes(x = .data$arm_label, y = .data$words)
   ) +
     ggplot2::geom_boxplot(outlier.shape = NA, fill = "#D9E6EC") +
@@ -1796,30 +1083,6 @@ run_focus_studio <- function(...) {
       title = "Response length by arm"
     ) +
     ggplot2::theme_minimal(base_size = 13)
-}
-
-.fg_format_arm_runs <- function(responses, arm_id) {
-  arm <- responses[responses$arm_id == arm_id, , drop = FALSE]
-  paste(vapply(seq_len(nrow(arm)), function(i) {
-    paste0("Run ", arm$run_id[[i]], "\n", arm$response_text[[i]])
-  }, character(1)), collapse = "\n\n")
-}
-
-# ---- transcript display (analyze mode) ---------------------------------------
-# (.fg_as_log, the transcript coercion shared with focus_group_from_transcript(),
-# lives in R/utils.R.)
-
-.fg_log_to_df <- function(log) {
-  data.frame(
-    message_id = vapply(log, function(e) {
-      as.integer(e$message_id %||% NA_integer_)
-    }, integer(1)),
-    round = vapply(log, function(e) {
-      as.integer(e$round %||% NA_integer_)
-    }, integer(1)),
-    speaker_id = vapply(log, function(e) as.character(e$speaker_id %||% ""), character(1)),
-    text = vapply(log, function(e) as.character(e$text %||% ""), character(1)),
-    stringsAsFactors = FALSE)
 }
 
 .fg_demo_transcript <- function() {
@@ -1834,6 +1097,51 @@ run_focus_studio <- function(...) {
              "The collection needs more books in the languages people speak nearby.",
              "Staff help matters too. Finding public records can be difficult."),
     stringsAsFactors = FALSE)
+}
+
+# A result holds the session tables. A standalone session supplies the
+# same data through its own fields and the fields of its agents.
+.fg_read_upload <- function(file, transcript = FALSE) {
+  name <- tolower(file$name)
+  if (endsWith(name, ".jsonl")) {
+    # Keep a single line from being interpreted as a local file name.
+    lines <- readLines(file$datapath, warn = FALSE, encoding = "UTF-8")
+    return(focus_group_from_transcript(paste0(lines, "\n")))
+  }
+  if (transcript && endsWith(name, ".csv")) return(.fg_read_transcript_csv(file))
+  invalid <- function() {
+    stop("Open a .fg.jsonl session or an RDS file containing a FocusGroup or focus_group_result.",
+         if (transcript) " Analyze also opens CSV and RDS transcript tables.", call. = FALSE)
+  }
+  if (!endsWith(name, ".rds")) invalid()
+  x <- readRDS(file$datapath)
+  if (transcript && is.data.frame(x)) {
+    .fg_plain_data(x)
+    return(x)
+  }
+  standalone <- inherits(x, "FocusGroup")
+  if (!standalone && !(inherits(x, "focus_group_result") && typeof(x) == "list")) invalid()
+  if (!standalone) class(x) <- c("focus_group_result", "list")
+  saved <- if (standalone) x else x[["focus_group"]]
+  if (!is.null(saved)) {
+    g <- .fg_saved_fields(saved, names(FocusGroup$public_fields))
+    attr(g, "session_status") <- attr(saved, "session_status", exact = TRUE)
+    if (typeof(g$agents) != "list") stop("The field agents must hold a roster.", call. = FALSE)
+    agents <- unclass(g$agents)
+    agents[] <- lapply(agents, .fg_saved_fields, setdiff(names(FGAgent$public_fields), ".runner"))
+    g$agents <- agents
+    flow <- g$turn_taking_flow
+    enclosure <- .fg_saved_fields(flow, ".__enclos_env__")$.__enclos_env__
+    private <- .fg_saved_fields(enclosure, "private")$private
+    params <- .fg_saved_fields(private, c("base_propensities", "recovery_increment",
+                                          "min_desire_threshold", "on_desire_failure"))
+    g$turn_taking_flow <- structure(list(.__enclos_env__ = list(private = params)), class = class(flow))
+    if (standalone) x <- g else x$focus_group <- structure(g, class = "FocusGroup")
+  }
+  .fg_plain_data(x)
+  if (standalone) x <- .fg_object_result(x)
+  if (!is.data.frame(x$transcript)) invalid()
+  focus_group_from_transcript(x)
 }
 
 # Read an uploaded transcript CSV with every value kept as written. Type
@@ -1864,9 +1172,8 @@ run_focus_studio <- function(...) {
 .fg_prepare_analysis_source <- function(obj, speaker_col = NULL,
                                         text_col = NULL) {
   if (inherits(obj, "focus_group_result")) {
-    # A result saved without its session object is rebuilt from its tables.
     return(list(
-      focus_group = obj$focus_group %||% .fg_rebuilt_for_analysis(obj),
+      focus_group = obj$focus_group,
       transcript = obj$transcript
     ))
   }
@@ -1883,13 +1190,16 @@ run_focus_studio <- function(...) {
     )
   }
 
-  # focus_group_from_transcript() keeps the fields an exported transcript
-  # carries, so the table shown is the imported log itself, one row per kept
-  # turn, rather than the uploaded rows.
+  # Display the same imported turns the analysis reads.
   defaults <- .fg_analysis_column_defaults(obj)
-  fg <- focus_group_from_transcript(obj,
-    speaker_col = speaker_col %||% defaults$speaker,
-    text_col = text_col %||% defaults$text)
+  speaker_col <- speaker_col %||% defaults$speaker
+  text_col <- text_col %||% defaults$text
+  LLMR.shiny::validate_column_mapping(obj, text_col, speaker_col)
+  if (identical(speaker_col, text_col)) {
+    stop("Select different speaker and text columns.", call. = FALSE)
+  }
+  obj <- .fg_convert_upload_columns(obj, c(speaker_col, text_col))
+  fg <- focus_group_from_transcript(obj, speaker_col, text_col)
   list(focus_group = fg, transcript = .fg_transcript_data(fg$conversation_log))
 }
 
@@ -1899,64 +1209,8 @@ run_focus_studio <- function(...) {
   packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 }
 
-.fg_analysis_issue_table <- function(analysis) {
-  issues <- as.data.frame(analysis$issues, stringsAsFactors = FALSE)
-  if (!nrow(issues)) return(issues)
-  skipped <- vapply(issues$component, function(component) {
-    if (identical(component, "topics")) return(!length(analysis$topics))
-    if (identical(component, "tfidf")) return(!nrow(analysis$tfidf))
-    if (identical(component, "readability")) {
-      return(!nrow(analysis$readability))
-    }
-    if (identical(component, "plots")) return(!length(analysis$plots))
-    if (startsWith(component, "plots.")) {
-      return(!sub("^plots[.]", "", component) %in% names(analysis$plots))
-    }
-    FALSE
-  }, logical(1))
-  data.frame(
-    status = ifelse(skipped, "Skipped", "Limited"),
-    component = issues$component,
-    reason = issues$reason,
-    stringsAsFactors = FALSE
-  )
-}
-
-.fg_top_tfidf <- function(tfidf, top_n = 8L) {
-  empty <- data.frame(
-    speaker_id = character(),
-    rank = integer(),
-    term = character(),
-    tf_idf = double(),
-    stringsAsFactors = FALSE
-  )
-  tfidf <- as.data.frame(tfidf, stringsAsFactors = FALSE)
-  if (!nrow(tfidf)) return(empty)
-
-  keep <- !is.na(tfidf$speaker_id) & nzchar(trimws(tfidf$speaker_id)) &
-    !is.na(tfidf$term) & nzchar(trimws(tfidf$term)) &
-    is.finite(tfidf$tf_idf)
-  tfidf <- tfidf[keep, c("speaker_id", "term", "tf_idf"), drop = FALSE]
-  if (!nrow(tfidf)) return(empty)
-
-  speakers <- unique(tfidf$speaker_id)
-  rows <- lapply(speakers, function(speaker) {
-    current <- tfidf[tfidf$speaker_id == speaker, , drop = FALSE]
-    current <- current[
-      order(-current$tf_idf, current$term, na.last = NA),
-      ,
-      drop = FALSE
-    ]
-    current <- utils::head(current, as.integer(top_n))
-    current$rank <- seq_len(nrow(current))
-    current[, c("speaker_id", "rank", "term", "tf_idf"), drop = FALSE]
-  })
-  out <- do.call(rbind, rows)
-  rownames(out) <- NULL
-  out
-}
-
 .fg_tfidf_plot <- function(top_terms) {
+  names(top_terms) <- c("speaker_id", "rank", "term", "tf_idf")
   plot_data <- top_terms[
     order(top_terms$speaker_id, top_terms$rank),
     ,
@@ -2056,8 +1310,7 @@ run_focus_studio <- function(...) {
   shiny::uiOutput(ns("module_ui"))
 }
 
-.fg_analyze_server <- function(
-    id, shared, analysis_fun = FocusGroup::analyze_focus_group) {
+.fg_analyze_server <- function(id, shared) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     raw <- shiny::reactiveVal(NULL)
@@ -2071,7 +1324,6 @@ run_focus_studio <- function(...) {
     ))
     source_label <- shiny::reactiveVal("No transcript loaded")
     err <- shiny::reactiveVal(NULL)
-    accounting_incomplete <- shiny::reactiveVal(FALSE)
     warn_card <- function(message) {
       bslib::card(class = "border-warning", bslib::card_body(message))
     }
@@ -2080,115 +1332,6 @@ run_focus_studio <- function(...) {
       shiny::showNotification(message, type = "warning")
       invisible(NULL)
     }
-    model_ready <- shiny::reactive({
-      .fg_live_ok(shared) && nzchar(trimws(shared$model() %||% ""))
-    })
-    descriptive_action_state <- shiny::reactive({
-      value <- raw()
-      if (is.null(value)) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Load a transcript or the bundled demo before running",
-            "descriptive analysis."
-          )
-        ))
-      }
-      if (!is.data.frame(value)) {
-        if (inherits(value, "FocusGroup")) {
-          if (!length(value$conversation_log)) {
-            return(list(
-              disabled = TRUE,
-              reason = "The saved focus group has no conversation messages."
-            ))
-          }
-          return(list(disabled = FALSE, reason = NULL))
-        }
-        if (inherits(value, "focus_group_result")) {
-          # A result without its session object is read from its tables.
-          saved_alone <- is.null(value$focus_group) && is.data.frame(value$transcript) &&
-            nrow(value$transcript) > 0L
-          if (!saved_alone && (!inherits(value$focus_group, "FocusGroup") ||
-              !length(value$focus_group$conversation_log) ||
-              !is.data.frame(value$transcript))) {
-            return(list(
-              disabled = TRUE,
-              reason = "The saved focus-group result lacks a session object or transcript table."
-            ))
-          }
-          return(list(disabled = FALSE, reason = NULL))
-        }
-        return(list(
-          disabled = TRUE,
-          reason = "Load a transcript data frame or a saved focus group."
-        ))
-      }
-      defaults <- .fg_analysis_column_defaults(value)
-      speaker <- input$speaker_col %||% defaults$speaker
-      text <- input$text_col %||% defaults$text
-      if (is.null(speaker) || !speaker %in% names(value)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Select a speaker column before running descriptive analysis."
-        ))
-      }
-      if (is.null(text) || !text %in% names(value)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Select a text column before running descriptive analysis."
-        ))
-      }
-      if (identical(speaker, text)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Select different speaker and text columns."
-        ))
-      }
-      list(disabled = FALSE, reason = NULL)
-    })
-    model_action_state <- shiny::reactive({
-      if (is.null(focus_group())) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Run descriptive analysis before generating themes and a model",
-            "summary."
-          )
-        ))
-      }
-      if (identical(shared$mode(), "demo")) {
-        return(list(
-          disabled = TRUE,
-          reason = "Switch to Live mode to generate themes and a model summary."
-        ))
-      }
-      if (!isTRUE(shared$can_run())) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Set the selected provider's API key in the environment to",
-            "generate themes and a model summary."
-          )
-        ))
-      }
-      if (!nzchar(trimws(shared$model() %||% ""))) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Enter a model in the sidebar to generate themes and a model",
-            "summary."
-          )
-        ))
-      }
-      list(
-        disabled = FALSE,
-        reason = paste(
-          "Model analysis uses the live provider and generation settings in",
-          "the sidebar."
-        )
-      )
-    })
-
     output$module_ui <- shiny::renderUI({
       bslib::card(
         bslib::card_header("Analyze a focus-group transcript"),
@@ -2198,8 +1341,8 @@ run_focus_studio <- function(...) {
             shiny::column(6, shiny::fileInput(
               ns("file"),
               "Transcript file",
-              accept = c(".csv", ".rds"),
-              placeholder = "Choose a CSV or .rds transcript"
+              accept = c(".jsonl", ".csv", ".rds"),
+              placeholder = "Choose a session or transcript"
             )),
             shiny::column(
               6,
@@ -2207,15 +1350,17 @@ run_focus_studio <- function(...) {
             )),
           shiny::tags$p(
             class = "text-muted small",
-            "Upload a CSV transcript or saved focus group, or load the bundled demo."
+            "Upload a .fg.jsonl session or a CSV transcript. You can also open a trusted",
+            "RDS file containing a session, result or transcript table."
           ),
           shiny::uiOutput(ns("source")),
           shiny::uiOutput(ns("map_ui")),
+          shiny::uiOutput(ns("record")),
           shiny::tags$div(
             class = "mb-2",
             shiny::tags$strong("Analysis options "),
             LLMR.shiny::help_tip(
-              "Descriptive analyses run offline; model themes and summaries make two live calls."
+              "Descriptive analysis runs offline. Themes and a model summary use live calls."
             )
           ),
           shiny::fluidRow(
@@ -2249,53 +1394,180 @@ run_focus_studio <- function(...) {
             )
           ),
           shiny::uiOutput(ns("analysis_actions")),
+          shiny::uiOutput(ns("analysis_download")),
+          shiny::uiOutput(ns("checked")),
           shiny::tags$hr(), shiny::uiOutput(ns("results"))))
     })
 
-    output$analysis_actions <- shiny::renderUI({
-      descriptive_state <- descriptive_action_state()
-      model_state <- model_action_state()
-      shiny::tagList(
-        shiny::actionButton(
-          ns("analyze"),
-          "Run descriptive analysis",
-          class = "btn-primary",
-          disabled = descriptive_state$disabled
-        ),
-        if (descriptive_state$disabled) {
-          shiny::tags$p(
-            class = "text-muted small mt-2",
-            descriptive_state$reason
-          )
-        },
-        shiny::actionButton(
-          ns("model_analyze"),
-          shiny::tagList(
-            "Generate themes and model summary ",
-            LLMR.shiny::help_tip(
-              "Runs the package's thematic analysis and model summary as two live calls."
-            )
-          ),
-          class = "btn-secondary",
-          disabled = model_state$disabled
-        ),
-        shiny::tags$p(
-          class = "text-muted small mt-2",
-          model_state$reason
-        )
-      )
+    checked <- shiny::reactiveVal(NULL)
+    live_settings <- shiny::reactiveVal(NULL)
+    history <- shiny::reactiveVal(list())
+    log <- new.env(parent = emptyenv())
+    action <- shiny::reactive({
+      h <- history()
+      if (length(h$actions)) list(calls = .fg_calls_data(h$calls), actions = h$actions)
     })
+    demo <- shiny::reactive(LLMR.shiny::is_demo_result(raw()))
+    display_text <- function(x) {
+      if (demo()) paste(LLMR.shiny::demo_notice(), x, sep = "\n") else x
+    }
+    display_table <- function(data, ...) {
+      if (demo()) data <- LLMR.shiny::annotate_demo_result(data)
+      .fg_datatable(data, ...)
+    }
+    display_plot <- function(plot) {
+      if (demo()) plot <- plot + ggplot2::labs(caption = LLMR.shiny::demo_notice())
+      print(plot)
+    }
+    record <- shiny::reactive({
+      x <- raw()
+      if (inherits(x, c("FocusGroup", "focus_group_result"))) x
+    })
+    output$record <- shiny::renderUI({
+      x <- shiny::req(record())
+      m <- if (inherits(x, "FocusGroup")) .fg_object_result(x)$metadata else x$metadata
+      settings <- m$call_settings
+      summary <- if (inherits(x, "FocusGroup")) x$final_summary else x$summary
+      shiny::tagList(
+        shiny::tags$h5("Session report"),
+        shiny::tags$p(display_text(LLMR::report(x))),
+        DT::DTOutput(ns("record_diagnostics")),
+        if (length(m$failure$message)) shiny::tags$pre(.fg_redact_secrets(m$failure$message)),
+        if (is.data.frame(settings) && nrow(settings) > 0L) {
+          shiny::tags$details(
+            shiny::tags$summary("Recorded settings"),
+            shiny::tags$p("Seed", m$seed %|NA|% "unknown", "|", m$message_mode %|NA|% "unknown",
+                          "| Responses per question", m$max_participant_responses %|NA|% "unknown"),
+            lapply(seq_len(nrow(settings)), function(i) {
+              shiny::tags$p(settings$call_type[i], settings$agent_id[i] %|NA|% "",
+                .fg_settings_text(settings$provider[i], settings$model[i], settings$settings[[i]]))
+            }))
+        },
+        if (length(summary)) shiny::tags$details(
+          shiny::tags$summary("Saved summary"),
+          shiny::tags$p(summary %|NA|% "The final summary call failed.")),
+        DT::DTOutput(ns("saved_transcript")),
+        shiny::downloadButton(ns("download_jsonl"), "Save session (.fg.jsonl)"),
+        shiny::downloadButton(ns("player"), "Download replay (.html)"),
+        shiny::actionButton(ns("continue_session"), "Continue this session"))
+    })
+    output$record_diagnostics <- DT::renderDT({
+      x <- shiny::req(record())
+      if (inherits(x, "FocusGroup")) x <- .fg_object_result(x)
+      display_table(.fg_studio_diagnostics(x), dom = "t")
+    })
+    output$saved_transcript <- DT::renderDT({
+      x <- shiny::req(record())
+      tr <- if (inherits(x, "FocusGroup")) .fg_transcript_data(x$conversation_log) else x$transcript
+      display_table(.fg_transcript_csv(tr), text_col = "text")
+    })
+    output$download_jsonl <- shiny::downloadHandler(
+      filename = "focus_group.fg.jsonl",
+      content = function(file) writeLines(format(shiny::req(record())), file))
+    output$player <- shiny::downloadHandler(
+      filename = "focus_group.html",
+      content = function(file) {
+        tryCatch(withCallingHandlers(fg_player(shiny::req(record()), file, open = FALSE),
+                                      warning = .fg_studio_notice),
+                 error = function(e) {
+                   warn_user(conditionMessage(e))
+                   stop(e)
+                 })
+      })
+    shiny::observeEvent(input$continue_session, {
+      x <- shiny::req(record())
+      shared$continuation_handoff(if (inherits(x, "FocusGroup")) x else x$focus_group)
+    })
+
+    revision <- shiny::reactiveVal(0L)
+    logging <- shiny::reactive({
+      revision()
+      LLMR::llm_log_active()
+    })
+    blocker <- shiny::reactive({
+      logging()
+      if (!is.null(shared$running())) return("A run is in progress.")
+      .fg_live_blocker(shared)
+    })
+    analysis_limit <- shiny::reactive({
+      cap <- shared$max_tokens() %|NA|% ""
+      if (nzchar(trimws(cap))) 4L else 2L
+    })
+    output$analysis_actions <- shiny::renderUI({
+      why <- blocker()
+      ready <- !is.null(focus_group())
+      shiny::tagList(
+        shiny::actionButton(ns("analyze"), "Run descriptive analysis", class = "btn-primary",
+                            disabled = is.null(raw())),
+        shiny::actionButton(ns("model_analyze"), "Generate themes and model summary",
+                            disabled = !ready || !is.null(why)),
+        shiny::actionButton(ns("summarize"), "Summarize session with evidence checks",
+                            disabled = (is.null(record()) && !ready) || !is.null(why)),
+        shiny::tags$p(class = "text-muted small",
+          if (!ready) "Run descriptive analysis before generating themes.",
+          .fg_log_notice(logging()), why %||% sprintf(paste("Themes and a model summary use at most %d calls.",
+                                "A checked summary uses at most two calls."), analysis_limit())))
+    })
+    output$checked <- shiny::renderUI({
+      x <- shiny::req(checked())
+      shiny::tagList(shiny::tags$h5("Session summary"),
+        shiny::tags$p(display_text(LLMR::report(x))),
+        shiny::tags$p(display_text(.fg_settings_text(x$metadata$provider,
+          x$metadata$model, x$metadata$settings))),
+        shiny::tags$p(display_text(x$summaries$text %|NA|% "No summary was returned.")),
+        DT::DTOutput(ns("checks")))
+    })
+    output$checks <- DT::renderDT({
+      x <- shiny::req(checked())
+      display_table(x$checks, text_col = "detail")
+    })
+    output$live_settings <- shiny::renderText(display_text(shiny::req(live_settings())))
+    output$analysis_download <- shiny::renderUI({
+      shiny::req(analysis() %||% action())
+      shiny::tagList(
+        if (!is.null(action())) shiny::tagList(
+          shiny::tags$h5("Model actions on this source"), DT::DTOutput(ns("diagnostics"))),
+        shiny::downloadButton(ns("download_zip"), "Download analysis (.zip)"),
+        shiny::tags$p("The zip includes the source session and every model action on it.",
+                      "Keep the files private."))
+    })
+    output$diagnostics <- DT::renderDT({
+      display_table(.fg_studio_diagnostics(shiny::req(action())), dom = "t")
+    })
+    output$download_zip <- shiny::downloadHandler(
+      filename = "focus_group_analysis.zip",
+      content = function(file) {
+        x <- shiny::req(record() %||% focus_group())
+        if (inherits(x, "FocusGroup")) x <- .fg_object_result(x)
+        if (demo()) x$metadata$run_mode <- "demo"
+        a <- analysis()
+        if (!is.null(a)) {
+          # Keep fitted tables and plot names. Plot objects can capture the session.
+          a$topics <- Filter(is.data.frame, a$topics)
+          a$plots <- names(a$plots)
+        }
+        data <- list(analysis = a, demo = demo(), settings = if (!is.null(a)) analysis_settings(),
+          top_n = input$tfidf_top_n %||% 8L, themes = a$themes, model_summary = a$model_summary,
+          checks = checked()$checks, summaries = checked()$summaries,
+          calls = action()$calls, actions = history()$actions)
+        .fg_write_bundle(file, list(Source = x), log$path, "analysis", data)
+      })
 
     output$err <- shiny::renderUI(err())
     output$source <- shiny::renderUI({
       shiny::tags$div(
         class = "border rounded p-2 mb-3 bg-body-tertiary",
         shiny::tags$strong("Current source: "),
-        source_label()
+        source_label(), if (demo()) LLMR.shiny::demo_banner_ui()
       )
     })
 
     reset_analysis <- function() {
+      history(list())
+      log <<- new.env(parent = emptyenv())
+      checked(NULL)
+      live_settings(NULL)
+      source_label("No transcript loaded")
       focus_group(NULL)
       transcript(NULL)
       analysis(NULL)
@@ -2307,44 +1579,41 @@ run_focus_studio <- function(...) {
     }
 
     shiny::observeEvent(input$file, {
-      err(NULL)
-      reset_analysis()
       obj <- tryCatch(
-        if (grepl("\\.rds$", input$file$name, ignore.case = TRUE)) readRDS(input$file$datapath)
-        else .fg_read_transcript_csv(input$file),
+        withCallingHandlers(.fg_read_upload(input$file, transcript = TRUE),
+                            warning = .fg_studio_notice),
         error = function(e) {
           warn_user(conditionMessage(e))
           NULL
         })
+      if (is.null(obj)) return()
+      err(NULL)
+      reset_analysis()
       raw(obj)
-      if (!is.null(obj)) {
-        source_label(paste0("Uploaded file: ", input$file$name))
-      }
+      source_label(paste0("Uploaded file: ", input$file$name))
     })
     shiny::observeEvent(input$load_demo, {
       err(NULL)
       reset_analysis()
-      raw(.fg_demo_transcript())
+      raw(LLMR.shiny::annotate_demo_result(.fg_demo_transcript()))
       source_label("Bundled demo transcript")
     })
 
-    if (is.function(shared$analysis_handoff)) {
-      shiny::observeEvent(shared$analysis_handoff(), {
-        handoff <- shared$analysis_handoff()
-        shiny::req(handoff$result)
-        err(NULL)
-        reset_analysis()
-        raw(handoff$result)
-        source_label(handoff$label %||% "Finished run")
-      }, ignoreInit = TRUE)
-    }
+    shiny::observeEvent(shared$analysis_handoff(), {
+      handoff <- shared$analysis_handoff()
+      shared$analysis_handoff(NULL)
+      err(NULL)
+      reset_analysis()
+      raw(handoff$result)
+      source_label(handoff$label)
+    })
 
     output$map_ui <- shiny::renderUI({
       df <- raw()
       if (!is.data.frame(df)) return(NULL)
-      cols <- LLMR.shiny::column_names_for_mapping(df)
-      if (!length(cols)) return(warn_card("The transcript has no columns."))
       defaults <- .fg_analysis_column_defaults(df)
+      cols <- defaults$columns
+      if (!length(cols)) return(warn_card("The transcript has no columns."))
       shiny::fluidRow(
         shiny::column(
           6,
@@ -2374,19 +1643,11 @@ run_focus_studio <- function(...) {
         warn_user("Load a transcript or the bundled demo before analyzing.")
         return()
       }
-      speaker_col <- input$speaker_col
-      text_col <- input$text_col
-      if (is.data.frame(obj) && ncol(obj)) {
-        defaults <- .fg_analysis_column_defaults(obj)
-        speaker_col <- speaker_col %||% defaults$speaker
-        text_col <- text_col %||% defaults$text
-        obj <- .fg_convert_upload_columns(obj, c(speaker_col, text_col))
-      }
       prepared <- tryCatch(
         withCallingHandlers(.fg_prepare_analysis_source(
           obj,
-          speaker_col = speaker_col,
-          text_col = text_col
+          speaker_col = input$speaker_col,
+          text_col = input$text_col
         ), warning = function(w) {
           warn_user(conditionMessage(w))
           invokeRestart("muffleWarning")
@@ -2398,13 +1659,16 @@ run_focus_studio <- function(...) {
       )
       if (is.null(prepared)) return()
 
+      analysis(NULL)
+      checked(NULL)
+      live_settings(NULL)
       result <- LLMR.shiny::safe_llmr_call(
-        analysis_fun(
+        withCallingHandlers(analyze_focus_group(
           prepared$focus_group,
           num_topics = input$num_topics %||% 5L,
           include_plots = isTRUE(input$include_plots),
           config = NULL
-        )
+        ), warning = .fg_studio_notice)
       )
       if (!result$ok) {
         err(result$ui)
@@ -2420,97 +1684,93 @@ run_focus_studio <- function(...) {
       ))
     })
 
-    shiny::observeEvent(input$model_analyze, {
+    model_action <- function(summary) {
       err(NULL)
-      g <- focus_group()
-      if (is.null(g)) {
-        warn_user("Run the descriptive analysis before requesting model analysis.")
-        return()
+      if (!identical(logging(), LLMR::llm_log_active())) {
+        revision(revision() + 1L)
+        return(warn_user("Logging changed. Check the estimate and run again."))
       }
-      if (!model_ready()) {
-        warn_user(
-          "Model analysis requires Live mode, a model, and an API key for the selected provider.",
-          if (identical(shared$mode(), "demo")) {
-            warn_card("Switch to Live mode to run model analysis.")
-          } else if (!isTRUE(shared$can_run())) {
-            LLMR.shiny::live_run_blocker_ui(shared$key())
-          } else {
-            warn_card("Enter a model in the sidebar.")
-          }
-        )
-        return()
-      }
-
+      if (!is.null(blocker())) return(warn_user(blocker()))
+      x <- if (summary) record() %||% focus_group() else focus_group()
+      if (is.null(x)) return(warn_user("Load a session or run descriptive analysis first."))
       provider <- shared$provider()
-      config_result <- LLMR.shiny::safe_llmr_call(
-        LLMR.shiny::build_llm_config(
-          provider,
-          shared$model(),
-          temperature = shared$temperature(),
-          max_tokens = shared$max_tokens(),
-          reasoning_effort = shared$reasoning_effort()
-        ),
-        provider
-      )
-      if (!config_result$ok) {
-        err(config_result$ui)
-        return()
+      recorder <- .fg_studio_recorder(log)
+      limit <- if (summary) 2L else analysis_limit()
+      recorder$start(session, limit)
+      if (summary) checked(NULL) else {
+        analysis(NULL)
+        live_settings(NULL)
       }
-      shared$set_plan(
-        2L,
-        "Thematic analysis and model summary; retries excluded"
-      )
-      recorder <- .fg_usage_recorder(LLMR.shiny::build_runner("live"), safe = TRUE)
-      on.exit(.fg_account_action(recorder, shared, accounting_incomplete), add = TRUE)
-      result <- shiny::withProgress(
-        message = "Running Model Analysis",
-        value = 0,
-        {
-          shiny::incProgress(0.1, detail = "Preparing two model calls")
-          out <- LLMR.shiny::safe_llmr_call(
-            analysis_fun(
-              g,
-              num_topics = input$num_topics %||% 5L,
-              include_plots = isTRUE(input$include_plots),
-              config = config_result$value,
-              .runner = recorder$runner
-            ),
-            provider
-          )
-          shiny::incProgress(0.9, detail = "Model analysis complete")
-          out
+      store <- new.env(parent = emptyenv())
+      store$calls <- list()
+      on.exit(recorder$finish(shared), add = TRUE)
+      config <- NULL
+      result <- LLMR.shiny::safe_llmr_call(withCallingHandlers(.fg_collect_calls({
+        config <- .fg_studio_config(shared)
+        if (summary) {
+          summarize_focus_group(x, config, by = "session", .runner = recorder$runner)
+        } else {
+          # The sidebar supplies the effort for this action. Leave the
+          # recorded session and its token counts intact.
+          g <- .fg_clone_session(x)
+          g$reasoning_effort <- NULL
+          analyze_focus_group(g, num_topics = input$num_topics %||% 5L,
+            include_plots = isTRUE(input$include_plots), config = config,
+            .runner = recorder$runner)
         }
-      )
+      }, store), warning = .fg_studio_notice), provider)
+
+      # Number calls across all actions on this source, including failed attempts.
+      h <- history()
+      ids <- length(h$calls) + seq_along(store$calls)
+      for (i in seq_along(ids)) {
+        call <- store$calls[[i]]
+        call$call_id <- ids[i]
+        call$messages <- NULL
+        call$error <- .fg_redact_secrets(call$error)
+        h$calls[[ids[i]]] <- call
+      }
+      value <- result$value %||% result$error$partial
+      h$actions[[length(h$actions) + 1L]] <- list(
+        type = if (summary) "checked_summary" else "model_analysis",
+        provider = provider, model = config$model %||% shared$model(),
+        settings = .fg_call_settings(config), max_calls = limit, call_ids = ids,
+        num_topics = if (!summary) input$num_topics %||% 5L,
+        include_plots = if (!summary) isTRUE(input$include_plots),
+        complete = result$ok,
+        error = if (!result$ok) .fg_redact_secrets(conditionMessage(result$error)),
+        themes = value$themes, model_summary = value$model_summary,
+        summaries = value$summaries, checks = result$error$checks %||% value$checks)
+      history(h)
       if (!result$ok) {
         err(result$ui)
+        if (summary) checked(result$error$partial)
         return()
       }
-      analysis(result$value)
-      current_settings <- analysis_settings()
-      analysis_settings(list(
-        num_topics = input$num_topics %||% 5L,
-        include_plots = isTRUE(input$include_plots),
-        text_col = current_settings$text_col
-      ))
-    })
+      if (summary) {
+        checked(result$value)
+      } else {
+        live_settings(.fg_settings_text(provider, config$model, .fg_call_settings(config)))
+        analysis(result$value)
+        analysis_settings(list(num_topics = input$num_topics %||% 5L,
+          include_plots = isTRUE(input$include_plots), text_col = "text"))
+      }
+    }
+    shiny::observeEvent(input$model_analyze, model_action(FALSE))
+    shiny::observeEvent(input$summarize, model_action(TRUE))
 
     shiny::observe({
       if (!identical(shared$active_tab(), "analyze")) return()
-      if (model_ready() && !is.null(focus_group())) {
-        shared$set_plan(
-          2L,
-          "Thematic analysis and model summary; retries excluded"
-        )
-      } else {
-        shared$set_plan(0L)
-      }
+      if (!is.null(shared$running())) return()
+      ready <- is.null(blocker()) && (!is.null(record()) || !is.null(focus_group()))
+      calls <- if (!ready || identical(logging()$reuse, "only")) 0L else if (is.null(focus_group())) 2L else analysis_limit()
+      shiny::isolate(shared$set_plan(calls, "Model analysis or checked summary"))
     })
 
-    tfidf_top_terms <- shiny::reactive({
-      shiny::req(analysis(), nrow(analysis()$tfidf))
-      top_n <- as.integer(input$tfidf_top_n %||% 8L)
-      if (length(top_n) != 1L || is.na(top_n) || top_n < 1L) top_n <- 8L
-      .fg_top_tfidf(analysis()$tfidf, top_n)
+    tables <- shiny::reactive({
+      a <- shiny::req(analysis())
+      top_n <- .fg_positive_whole(input$tfidf_top_n %||% 8L, "Terms shown per speaker")
+      .fg_analysis_tables(a, top_n)
     })
 
     output$results <- shiny::renderUI({
@@ -2522,16 +1782,17 @@ run_focus_studio <- function(...) {
       topics <- result$topics
       timing <- .fg_timing_stats(transcript())
       settings <- analysis_settings()
-      issue_table <- .fg_analysis_issue_table(result)
+      issue_table <- tables()$issues
       missing_packages <- .fg_missing_analysis_packages(
         settings$include_plots
       )
       shiny::tagList(
-        shiny::tags$h5("Transcript"),
-        DT::DTOutput(ns("analysis_transcript")),
+        if (demo()) LLMR.shiny::demo_banner_ui(),
+        if (is.null(record())) shiny::tagList(
+          shiny::tags$h5("Transcript"), DT::DTOutput(ns("analysis_transcript"))),
         shiny::tags$h5("Basic statistics"),
         DT::DTOutput(ns("basic_stats")),
-        shiny::tags$h6("Full transcript"),
+        shiny::tags$h6("Text included in the analysis"),
         LLMR.shiny::text_block_output(
           ns("full_transcript"),
           height = "20rem"
@@ -2595,6 +1856,7 @@ run_focus_studio <- function(...) {
           )
         },
         shiny::tags$h5("Model-dependent analysis"),
+        shiny::textOutput(ns("live_settings")),
         shiny::tags$h6("Themes"),
         LLMR.shiny::text_block_output(ns("themes"), height = "16rem"),
         shiny::tags$h6("Model summary"),
@@ -2680,7 +1942,7 @@ run_focus_studio <- function(...) {
     output$analysis_transcript <- DT::renderDT({
       shiny::req(transcript())
       shown <- .fg_transcript_csv(transcript())
-      .fg_datatable(
+      display_table(
         shown,
         text_col = analysis_settings()$text_col,
         page_length = 8L,
@@ -2692,85 +1954,39 @@ run_focus_studio <- function(...) {
       )
     })
 
-    output$basic_stats <- DT::renderDT({
-      shiny::req(analysis())
-      .fg_datatable(
-        as.data.frame(analysis()$basic_stats$speaker_stats),
-        id_cols = character(),
-        page_length = 8L
-      )
-    })
+    for (name in c("basic_stats", "topic_labels", "topic_terms", "document_topics",
+                   "tfidf", "readability", "issues")) {
+      local({
+        key <- name
+        output[[key]] <- DT::renderDT({
+          shown <- tables()[[key]]
+          shiny::req(nrow(shown))
+          display_table(shown, text_col = if (key == "issues") "reason",
+            id_cols = if (key == "document_topics") {
+              c("document", "document_id", "doc_id", "message_id")
+            } else character(),
+            page_length = switch(key, topic_terms = 10L, document_topics = 10L,
+                                 tfidf = min(12L, nrow(shown)), 8L))
+        })
+      })
+    }
 
     output$full_transcript <- shiny::renderText({
       shiny::req(analysis())
-      analysis()$basic_stats$full_transcript %||% ""
-    })
-
-    output$topic_labels <- DT::renderDT({
-      shiny::req(analysis(), length(analysis()$topics))
-      .fg_datatable(
-        as.data.frame(analysis()$topics$topic_labels),
-        id_cols = character(),
-        page_length = 8L
-      )
-    })
-
-    output$topic_terms <- DT::renderDT({
-      shiny::req(analysis(), length(analysis()$topics))
-      .fg_datatable(
-        as.data.frame(analysis()$topics$top_terms),
-        id_cols = character(),
-        page_length = 10L
-      )
-    })
-
-    output$document_topics <- DT::renderDT({
-      shiny::req(analysis(), length(analysis()$topics))
-      shown <- as.data.frame(analysis()$topics$document_topics)
-      .fg_datatable(
-        shown,
-        id_cols = intersect(
-          c("document", "document_id", "doc_id", "message_id"),
-          names(shown)
-        ),
-        digits = 3L,
-        page_length = 10L
-      )
-    })
-
-    output$tfidf <- DT::renderDT({
-      shown <- tfidf_top_terms()
-      shiny::req(nrow(shown))
-      names(shown) <- c("Speaker", "Rank", "Term", "TF-IDF")
-      .fg_datatable(
-        shown,
-        id_cols = character(),
-        digits = 3L,
-        page_length = min(12L, nrow(shown))
-      )
+      display_text(analysis()$basic_stats$full_transcript %||% "")
     })
 
     output$tfidf_plot <- shiny::renderPlot({
       shiny::req(requireNamespace("ggplot2", quietly = TRUE))
-      shown <- tfidf_top_terms()
+      shown <- tables()$tfidf
       shiny::req(nrow(shown))
-      print(.fg_tfidf_plot(shown))
-    })
-
-    output$readability <- DT::renderDT({
-      shiny::req(analysis(), nrow(analysis()$readability))
-      .fg_datatable(
-        as.data.frame(analysis()$readability),
-        id_cols = character(),
-        digits = 3L,
-        page_length = 8L
-      )
+      display_plot(.fg_tfidf_plot(shown))
     })
 
     output$themes <- shiny::renderText({
       shiny::req(analysis())
       if (length(analysis()$themes)) {
-        paste(analysis()$themes, collapse = "\n")
+        display_text(paste(analysis()$themes, collapse = "\n"))
       } else {
         paste(
           "Not run. Model themes are generated only when the user selects",
@@ -2782,7 +1998,7 @@ run_focus_studio <- function(...) {
     output$model_summary <- shiny::renderText({
       shiny::req(analysis())
       if (length(analysis()$model_summary)) {
-        paste(analysis()$model_summary, collapse = "\n")
+        display_text(paste(analysis()$model_summary, collapse = "\n"))
       } else {
         paste(
           "Not run. A model summary is generated only when the user selects",
@@ -2795,7 +2011,7 @@ run_focus_studio <- function(...) {
       shiny::req(transcript())
       timing <- .fg_timing_stats(transcript())
       shiny::req(timing$has_durations)
-      .fg_datatable(
+      display_table(
         timing$speaker_stats,
         id_cols = character(),
         page_length = 8L,
@@ -2809,19 +2025,7 @@ run_focus_studio <- function(...) {
       shiny::req(transcript(), requireNamespace("ggplot2", quietly = TRUE))
       timing <- .fg_timing_stats(transcript())
       shiny::req(timing$has_durations)
-      print(.fg_timing_plot(timing$speaker_stats))
-    })
-
-    output$issues <- DT::renderDT({
-      shiny::req(analysis())
-      issue_table <- .fg_analysis_issue_table(analysis())
-      shiny::req(nrow(issue_table))
-      .fg_datatable(
-        issue_table,
-        text_col = "reason",
-        id_cols = character(),
-        page_length = 8L
-      )
+      display_plot(.fg_timing_plot(timing$speaker_stats))
     })
 
     plot_names <- c(
@@ -2837,697 +2041,166 @@ run_focus_studio <- function(...) {
           shiny::req(analysis())
           plot <- analysis()$plots[[name]]
           shiny::req(!is.null(plot))
-          print(plot)
+          display_plot(plot)
         })
       })
     }
   })
 }
 
-# ---- experiment module ------------------------------------------------------
+# ---- Continuation comparison ------------------------------------------------
 
 .fg_experiment_ui <- function(id) {
   ns <- shiny::NS(id)
-  shiny::uiOutput(ns("module_ui"))
+  bslib::card(
+    bslib::card_header("Continuation comparison"),
+    bslib::card_body(
+      shiny::uiOutput(ns("err")),
+      shiny::uiOutput(ns("last_run")),
+      shiny::fileInput(ns("file"), "Saved focus group", accept = c(".jsonl", ".rds"),
+                       placeholder = "Choose a .fg.jsonl session or a trusted RDS session or result"),
+      shiny::uiOutput(ns("controls")),
+      shiny::uiOutput(ns("cost_note")),
+      shiny::uiOutput(ns("run_action")),
+      shiny::textOutput(ns("progress")),
+      shiny::uiOutput(ns("selection")),
+      shiny::uiOutput(ns("session_result")),
+      shiny::uiOutput(ns("comparison"))))
 }
 
-.fg_experiment_call_count <- function(n_treatments, runs_per_arm) {
-  as.integer((1L + as.integer(n_treatments)) * as.integer(runs_per_arm))
-}
-
-.fg_experiment_server <- function(
-    id, shared, experiment_fun = .fg_run_experiment_many) {
+.fg_experiment_server <- function(id, shared) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
     fg <- shiny::reactiveVal(NULL)
-    result <- shiny::reactiveVal(NULL)
-    pending_run <- shiny::reactiveVal(NULL)
     err <- shiny::reactiveVal(NULL)
-    accounting_incomplete <- shiny::reactiveVal(FALSE)
-    warn_card <- function(message) {
-      bslib::card(class = "border-warning", bslib::card_body(message))
-    }
-    warn_user <- function(message, ui = warn_card(message)) {
-      err(ui)
-      shiny::showNotification(message, type = "warning")
-      invisible(NULL)
-    }
-
-    continuation_action_state <- shiny::reactive({
-      g <- fg()
-      if (is.null(g)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Load a saved focus group before generating continuations."
-        ))
-      }
-      messages <- .fg_display_messages(g$conversation_log)
-      if (!nrow(messages)) {
-        return(list(
-          disabled = TRUE,
-          reason = "The loaded focus group has no conversation messages."
-        ))
-      }
-      participants <- setdiff(
-        names(g$agents),
-        g$moderator_id %||% character()
-      )
-      if (!length(participants)) participants <- names(g$agents)
-      if (!length(participants)) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "The loaded focus group has no agent who can generate a",
-            "continuation."
-          )
-        ))
-      }
-      if (identical(shared$mode(), "demo")) {
-        return(list(
-          disabled = TRUE,
-          reason = "Switch to Live mode to generate continuation responses."
-        ))
-      }
-      if (!isTRUE(shared$can_run())) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Set the selected provider's API key in the environment to",
-            "generate continuation responses."
-          )
-        ))
-      }
-      if (!nzchar(trimws(shared$model() %||% ""))) {
-        return(list(
-          disabled = TRUE,
-          reason = paste(
-            "Enter a model in the sidebar to generate continuation",
-            "responses."
-          )
-        ))
-      }
-
-      n <- nrow(messages)
-      default_cut <- min(n, max(2L, n - 1L))
-      cut <- as.integer(input$cut %||% default_cut)
-      perturb <- as.integer(input$perturb_message_id %||% 1L)
-      if (anyNA(c(perturb, cut)) || cut < 1L || cut > n ||
-          perturb < 1L || perturb > cut) {
-        return(list(
-          disabled = TRUE,
-          reason = "Choose a perturbed message at or before the conversation cut."
-        ))
-      }
-
-      enabled <- vapply(seq_len(3L), function(i) {
-        value <- input[[paste0("arm_", i, "_enabled")]]
-        if (is.null(value)) identical(i, 1L) else isTRUE(value)
-      }, logical(1))
-      if (!any(enabled)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Include at least one treatment arm."
-        ))
-      }
-      arm_index <- which(enabled)
-      labels <- vapply(arm_index, function(i) {
-        trimws(
-          input[[paste0("arm_", i, "_label")]] %||%
-            paste("Treatment", i)
-        )
-      }, character(1))
-      if (any(!nzchar(labels))) {
-        return(list(
-          disabled = TRUE,
-          reason = "Enter a label for every included treatment arm."
-        ))
-      }
-      if (anyDuplicated(labels)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Use a unique label for every included treatment arm."
-        ))
-      }
-      texts <- vapply(arm_index, function(i) {
-        trimws(input[[paste0("arm_", i, "_text")]] %||% "")
-      }, character(1))
-      if (any(!nzchar(texts))) {
-        return(list(
-          disabled = TRUE,
-          reason = "Enter replacement text for every included treatment arm."
-        ))
-      }
-
-      runs <- input$runs_per_arm %||% 1L
-      if (!is.numeric(runs) || length(runs) != 1L || is.na(runs) ||
-          !is.finite(runs) || runs < 1L || runs != floor(runs)) {
-        return(list(
-          disabled = TRUE,
-          reason = "Set runs per arm to one positive integer."
-        ))
-      }
-      speaker <- input$speaker %||% participants[[1L]]
-      if (!nzchar(speaker) || !speaker %in% participants) {
-        return(list(
-          disabled = TRUE,
-          reason = "Select an available participant to speak next."
-        ))
-      }
-      list(disabled = FALSE, reason = NULL)
-    })
-
-    output$module_ui <- shiny::renderUI({
-      demo_mode <- identical(shared$mode(), "demo")
-      bslib::card(
-        bslib::card_header("Continuation comparison"),
-        bslib::card_body(
-          shiny::uiOutput(ns("err")),
-          shiny::tags$p(class = "text-muted",
-            if (demo_mode) {
-              paste(
-                "Load a saved focus group to inspect the comparison controls.",
-                "Generating continuation responses requires Live mode."
-              )
-            } else {
-              paste(
-                "Load a saved focus group containing the agents and conversation.",
-                "Each included treatment is compared with the same control",
-                "history for the requested number of runs."
-              )
-            }),
-          shiny::fileInput(
-            ns("file"),
-            "Saved focus group",
-            accept = ".rds",
-            placeholder = "Choose a saved FocusGroup .rds file"
-          ),
-          shiny::uiOutput(ns("controls")),
-          shiny::uiOutput(ns("continuation_action")),
-          shiny::tags$hr(), shiny::uiOutput(ns("results"))))
-    })
-
-    output$continuation_action <- shiny::renderUI({
-      action_state <- continuation_action_state()
-      shiny::tagList(
-        shiny::actionButton(
-          ns("run"),
-          "Generate continuation responses",
-          class = "btn-primary",
-          disabled = action_state$disabled
-        ),
-        if (action_state$disabled) {
-          shiny::tags$p(
-            class = "text-muted small mt-2",
-            action_state$reason
-          )
-        }
-      )
-    })
-
     output$err <- shiny::renderUI(err())
 
-    shiny::observeEvent(input$file, {
-      err(NULL); result(NULL)
-      obj <- tryCatch(
-        readRDS(input$file$datapath),
-        error = function(e) {
-          warn_user(conditionMessage(e))
-          NULL
-        }
-      )
-      if (!is.null(obj) && !inherits(obj, "FocusGroup")) {
-        warn_user("The selected file must contain a saved focus group.")
-        obj <- NULL
-      }
-      fg(obj)
-    })
-
-    output$controls <- shiny::renderUI({
-      g <- fg()
-      if (is.null(g)) {
-        return(shiny::tags$p(
-          class = "text-muted",
-          "Load a saved focus group to configure the comparison."
-        ))
-      }
-      # Index off speaker messages only; the System roster row is dropped.
-      dt <- .fg_display_messages(g$conversation_log)
-      n <- nrow(dt)
-      if (!n) {
-        return(warn_card(
-          "The loaded focus group has no conversation messages."
-        ))
-      }
-      k0 <- min(n, max(2, n - 1))
-      # The continuation speaks message k+1, so only participants (not the
-      # moderator) are valid next speakers; the participant utterance template
-      # is what generate_utterance uses.
-      participants <- setdiff(names(g$agents), g$moderator_id %||% character(0))
-      if (!length(participants)) participants <- names(g$agents)
-      if (!length(participants)) {
-        return(warn_card(
-          "The loaded focus group has no agent who can generate a continuation."
-        ))
-      }
-      shiny::tagList(
-        shiny::sliderInput(
-          ns("cut"),
-          shiny::tagList(
-            "Cut the conversation after message k ",
-            LLMR.shiny::help_tip(
-              "The next response is generated from messages 1 through k."
-            )
-          ),
-          min = 1,
-          max = n,
-          value = k0,
-          step = 1
-        ),
-        # The perturbed message must lie within the cut prefix (j <= k), otherwise
-        # the treatment would fall outside the history fed to the next message and
-        # silently do nothing. The max tracks the cut in the run handler.
-        shiny::numericInput(
-          ns("perturb_message_id"),
-          shiny::tagList(
-            "Perturb message j (must be <= k) ",
-            LLMR.shiny::help_tip(
-              "Message j is replaced separately in each treatment history and must not exceed k."
-            )
-          ),
-          value = 1,
-          min = 1,
-          max = k0,
-          step = 1
-        ),
-        shiny::tags$h5("Treatment arms"),
-        bslib::layout_column_wrap(
-          width = 1 / 3,
-          lapply(seq_len(3L), function(i) {
-            bslib::card(
-              bslib::card_header(paste("Treatment arm", i)),
-              bslib::card_body(
-                shiny::checkboxInput(
-                  ns(paste0("arm_", i, "_enabled")),
-                  "Include this arm",
-                  value = identical(i, 1L)
-                ),
-                shiny::textInput(
-                  ns(paste0("arm_", i, "_label")),
-                  "Arm label",
-                  value = paste("Treatment", i),
-                  placeholder = paste("Treatment", i)
-                ),
-                shiny::textAreaInput(
-                  ns(paste0("arm_", i, "_text")),
-                  "Replacement text for message j",
-                  value = "",
-                  rows = 4,
-                  placeholder = "Type the replacement message for this arm"
-                )
-              )
-            )
-          })
-        ),
-        shiny::numericInput(
-          ns("runs_per_arm"),
-          shiny::tagList(
-            "Runs per arm ",
-            LLMR.shiny::help_tip(
-              "Each run generates one new response for the control and every included treatment."
-            )
-          ),
-          value = 1,
-          min = 1,
-          step = 1
-        ),
-        shiny::selectInput(ns("speaker"), "Who speaks message k+1?", choices = participants),
-        shiny::textInput(ns("question"), "Moderator question in context (optional)", value = "N/A"),
-        shiny::uiOutput(ns("cost_note")),
-        if (identical(shared$mode(), "live") && !shared$can_run())
-          LLMR.shiny::live_run_blocker_ui(shared$key()),
-        if (identical(shared$mode(), "demo"))
-          shiny::tags$p(
-            class = "text-muted small",
-            "Switch to Live mode to generate continuation responses."
-          )
-      )
-    })
-
-    current_plan <- shiny::reactive({
-      enabled <- vapply(seq_len(3L), function(i) {
-        value <- input[[paste0("arm_", i, "_enabled")]]
-        if (is.null(value)) identical(i, 1L) else isTRUE(value)
-      }, logical(1))
-      runs <- as.integer(input$runs_per_arm %||% 1L)
-      if (is.na(runs) || runs < 1L) runs <- 1L
-      list(
-        treatments = sum(enabled),
-        runs = runs,
-        calls = .fg_experiment_call_count(sum(enabled), runs)
-      )
-    })
-
-    output$cost_note <- shiny::renderUI({
-      plan <- current_plan()
-      shiny::tags$p(
-        class = "text-muted small",
-        sprintf(
-          paste(
-            "This comparison has 1 control and %d treatment arm(s),",
-            "%d run(s) per arm, and %d planned API calls.",
-            "Retries and incomplete-output continuations are excluded and",
-            "can add calls. Live runs above %d planned calls require",
-            "confirmation."
-          ),
-          plan$treatments,
-          plan$runs,
-          plan$calls,
-          .fg_large_run_threshold
-        )
-      )
-    })
-
-    shiny::observe({
-      if (!identical(shared$active_tab(), "experiment")) return()
-      if (!continuation_action_state()$disabled) {
-        plan <- current_plan()
-        shared$set_plan(
-          plan$calls,
-          sprintf(
-            "Continuation comparison, %d arm(s) by %d run(s); retries excluded",
-            1L + plan$treatments,
-            plan$runs
-          )
-        )
-      } else {
-        shared$set_plan(0L)
-      }
-    })
-
-    # Keep the perturbed-message ceiling in lockstep with the cut, so the UI cannot
-    # offer a j beyond k.
-    shiny::observeEvent(input$cut, {
-      shiny::updateNumericInput(session, "perturb_message_id",
-        max = as.integer(input$cut),
-        value = min(as.integer(input$perturb_message_id %||% 1L),
-                    as.integer(input$cut)))
-    })
-
-    shiny::observeEvent(input$perturb_message_id, {
-      g <- fg(); if (is.null(g)) return()
-      dt <- .fg_display_messages(g$conversation_log)
-      j <- as.integer(input$perturb_message_id)
-      if (j >= 1 && j <= nrow(dt) &&
-          !nzchar(input$arm_1_text %||% "")) {
-        shiny::updateTextAreaInput(
-          session,
-          "arm_1_text",
-          value = dt$text[j] %||% ""
-        )
-      }
-    })
-
-    prepare_run <- function() {
-      err(NULL)
-      pending_run(NULL)
-      g <- fg()
-      if (is.null(g)) {
-        warn_user("Load a saved focus group before generating continuations.")
-        return(NULL)
-      }
-      if (identical(shared$mode(), "demo")) {
-        warn_user("Switch to Live mode to generate continuation responses.")
-        return(NULL)
-      }
-      if (!isTRUE(shared$can_run())) {
-        warn_user(
-          "Live mode requires an API key for the selected provider.",
-          LLMR.shiny::live_run_blocker_ui(shared$key())
-        )
-        return(NULL)
-      }
-      model <- trimws(shared$model() %||% "")
-      if (!nzchar(model)) {
-        warn_user("Enter a model in the sidebar before generating continuations.")
-        return(NULL)
-      }
-      dt <- .fg_display_messages(g$conversation_log)
-      k <- as.integer(input$cut)
-      j <- as.integer(input$perturb_message_id)
-      if (anyNA(c(j, k)) || k < 1L || k > nrow(dt) || j < 1L || j > k) {
-        warn_user(sprintf(
-          paste(
-            "Perturbed message j (%s) must be between 1 and the cut k (%s);",
-            "otherwise the treatment falls outside the history and does",
-            "nothing."
-          ),
-          j, k))
-        return(NULL)
-      }
-      enabled <- vapply(seq_len(3L), function(i) {
-        isTRUE(input[[paste0("arm_", i, "_enabled")]])
-      }, logical(1))
-      if (!any(enabled)) {
-        warn_user("Include at least one treatment arm.")
-        return(NULL)
-      }
-      arm_index <- which(enabled)
-      arms <- data.frame(
-        label = vapply(arm_index, function(i) {
-          trimws(input[[paste0("arm_", i, "_label")]] %||% "")
-        }, character(1)),
-        text = vapply(arm_index, function(i) {
-          trimws(input[[paste0("arm_", i, "_text")]] %||% "")
-        }, character(1)),
-        stringsAsFactors = FALSE
-      )
-      if (any(!nzchar(arms$label))) {
-        warn_user("Every included treatment arm needs a label.")
-        return(NULL)
-      }
-      if (anyDuplicated(arms$label)) {
-        warn_user("Treatment arm labels must be unique.")
-        return(NULL)
-      }
-      if (any(!nzchar(arms$text))) {
-        warn_user("Every included treatment arm needs replacement text.")
-        return(NULL)
-      }
-      runs <- input$runs_per_arm
-      if (!is.numeric(runs) || length(runs) != 1L || is.na(runs) ||
-          !is.finite(runs) || runs < 1L || runs != floor(runs)) {
-        warn_user("Runs per arm must be one positive integer.")
-        return(NULL)
-      }
-      runs <- as.integer(runs)
-      speaker <- input$speaker %||% ""
-      if (!nzchar(speaker)) {
-        warn_user("Select the participant who speaks next.")
-        return(NULL)
-      }
-      log_idx <- dt$log_index[seq_len(k)]
-      log_k <- g$conversation_log[log_idx]
-      # The controls number display rows, which skip the System row; the
-      # experiment edits by message_id, so translate the previewed row.
-      perturb_id <- .fg_display_message_id(log_k, j)
-      provider <- shared$provider()
-      config_result <- LLMR.shiny::safe_llmr_call(
-        LLMR.shiny::build_llm_config(
-          provider,
-          model,
-          temperature = shared$temperature(),
-          max_tokens = shared$max_tokens(),
-          reasoning_effort = shared$reasoning_effort()
-        ),
-        provider
-      )
-      if (!config_result$ok) {
-        err(config_result$ui)
-        return(NULL)
-      }
-      calls <- .fg_experiment_call_count(nrow(arms), runs)
-      shared$set_plan(
-        calls,
-        sprintf(
-          "Continuation comparison, %d arm(s) by %d run(s); retries excluded",
-          1L + nrow(arms),
-          runs
-        )
-      )
-      list(
-        focus_group = g,
-        log = log_k,
-        speaker = speaker,
-        perturb_message_id = perturb_id,
-        arms = arms,
-        runs = runs,
-        question = input$question %||% "N/A",
-        provider = provider,
-        config = config_result$value,
-        calls = calls
-      )
-    }
-
-    execute_run <- function(request) {
-      recorder <- .fg_usage_recorder(LLMR.shiny::build_runner("live"), safe = TRUE)
-      on.exit(.fg_account_action(recorder, shared, accounting_incomplete), add = TRUE)
-      completed <- 0L
-      res <- shiny::withProgress(
-        message = "Running Continuation Experiment", value = 0,
-        {
-          progress <- function(detail) {
-            completed <<- completed + 1L
-            shiny::incProgress(
-              1 / request$calls,
-              detail = sprintf(
-                "%s (%d of %d planned API calls)",
-                detail,
-                completed,
-                request$calls
-              )
-            )
-          }
-          LLMR.shiny::safe_llmr_call(
-            experiment_fun(
-              fg = request$focus_group,
-              log = request$log,
-              speaker_id = request$speaker,
-              perturb_message_id = request$perturb_message_id,
-              arms = request$arms,
-              runs_per_arm = request$runs,
-              question = request$question,
-              config = request$config,
-              .runner = recorder$runner,
-              .progress = progress
-            ),
-            request$provider
-          )
-        }
-      )
-      if (!res$ok) { err(res$ui); return() }
-      result(res$value)
-    }
-
-    shiny::observeEvent(input$run, {
-      request <- prepare_run()
-      if (is.null(request)) return()
-      if (request$calls > .fg_large_run_threshold) {
-        pending_run(request)
-        shiny::showModal(shiny::modalDialog(
-          title = "Confirm Large Live Run",
-          shiny::tags$p(sprintf(
-            paste(
-              "This comparison has 1 control and %d treatment arm(s),",
-              "%d run(s) per arm, and %d planned API calls."
-            ),
-            nrow(request$arms),
-            request$runs,
-            request$calls
-          )),
-          shiny::tags$p(
-            "Retries and incomplete-output continuations are excluded and can add calls."
-          ),
-          footer = shiny::tagList(
-            shiny::modalButton("Cancel"),
-            shiny::actionButton(
-              ns("confirm_run"),
-              sprintf("Run %d Calls", request$calls),
-              class = "btn-primary"
-            )
-          ),
-          easyClose = FALSE
-        ))
+    load_record <- function(x) {
+      if (!is.null(run$active())) {
+        err(shiny::tags$p("Stop the comparison before loading another session."))
         return()
       }
-      execute_run(request)
-    })
-
-    shiny::observeEvent(input$confirm_run, {
-      request <- pending_run()
-      shiny::req(request)
-      pending_run(NULL)
-      shiny::removeModal()
-      execute_run(request)
-    })
-
-    output$results <- shiny::renderUI({
-      r <- result()
-      shiny::validate(shiny::need(
-        !is.null(r),
-        "Load a saved focus group and generate the continuation comparison."
-      ))
-      arm_ids <- unique(r$arm_id)
-      runs <- max(r$run_id)
-      shiny::tagList(
-        shiny::tags$h5("Responses by arm"),
-        bslib::layout_column_wrap(
-          width = 1 / 2,
-          lapply(arm_ids, function(arm_id) {
-            label <- r$arm_label[match(arm_id, r$arm_id)]
-            bslib::card(
-              bslib::card_header(
-                paste0(label, ": ", r$speaker_id[[1]], " speaks next")
-              ),
-              bslib::card_body(
-                LLMR.shiny::text_block_output(
-                  ns(paste0("arm_result_", arm_id)),
-                  height = "18rem"
-                )
-              )
-            )
-          })
-        ),
-        shiny::tags$h5("Per-arm summary"),
-        DT::DTOutput(ns("experiment_summary")),
-        if (runs > 1L) {
-          shiny::tagList(
-            shiny::tags$h5("Response length comparison"),
-            if (requireNamespace("ggplot2", quietly = TRUE)) {
-              shiny::plotOutput(
-                ns("experiment_length_plot"),
-                height = "360px"
-              )
-            } else {
-              LLMR.shiny::install_guidance_ui(
-                "ggplot2",
-                "Response length comparison"
-              )
-            }
-          )
-        }
-      )
-    })
-
-    for (arm_id in c("control", paste0("treatment_", seq_len(3L)))) {
-      local({
-        id <- arm_id
-        output[[paste0("arm_result_", id)]] <- shiny::renderText({
-          shiny::req(result(), id %in% result()$arm_id)
-          .fg_format_arm_runs(result(), id)
+      candidate <- tryCatch(withCallingHandlers(x, warning = .fg_studio_notice),
+        error = function(e) {
+          err(shiny::tags$pre(conditionMessage(e)))
+          NULL
         })
-      })
+      if (is.null(candidate)) return()
+      err(NULL)
+      run$sessions(list())
+      run$progress(NULL)
+      fg(candidate)
     }
+    output$last_run <- shiny::renderUI({
+      if (!is.null(shared$finished_session())) {
+        shiny::actionButton(ns("use_last"), "Load last run")
+      }
+    })
+    shiny::observeEvent(input$use_last, load_record(shared$finished_session()$focus_group))
+    shiny::observeEvent(input$file, load_record(.fg_read_upload(input$file)))
+    shiny::observeEvent(shared$continuation_handoff(), {
+      load_record(shared$continuation_handoff())
+      shared$continuation_handoff(NULL)
+    })
 
+    demo <- shiny::reactive(identical(fg()$records$info$extra$run_mode, "demo"))
+    turns <- shiny::reactive({
+      g <- shiny::req(fg())
+      messages <- .fg_transcript_data(g$conversation_log)
+      participants <- setdiff(names(g$agents), g$moderator_id)
+      messages[messages$speaker_id %in% participants, , drop = FALSE]
+    })
+    output$controls <- shiny::renderUI({
+      g <- shiny::req(fg())
+      rows <- turns()
+      if (!nrow(rows)) return(shiny::tags$p("The session contains no participant turn."))
+      choices <- stats::setNames(seq_len(nrow(rows)), sprintf("%d. %s (#%d) %s",
+        seq_len(nrow(rows)), rows$handle, rows$message_id, substr(rows$text, 1, 90)))
+      shiny::tagList(
+        if (demo()) LLMR.shiny::demo_banner_ui(),
+        shiny::tags$p(LLMR::report(g)),
+        shiny::tags$p("The control regenerates the selected turn. Each treatment inserts its text",
+                      "at the cut. A participant's line takes a turn. The moderator can add a line",
+                      "before the turn. Each arm runs through the rest of the guide."),
+        shiny::selectInput(ns("cut"), "Start before participant turn", choices, width = "100%"),
+        shiny::textOutput(ns("original")),
+        shiny::selectInput(ns("speaker"), "Speaker for treatment messages",
+          choices = c("Recorded participant" = "", setdiff(names(g$agents), g$moderator_id),
+                      "Moderator" = "moderator")),
+        bslib::layout_column_wrap(width = 1 / 3, lapply(seq_len(3L), function(i) {
+          key <- paste0("arm_", i)
+          bslib::card(bslib::card_body(
+            shiny::checkboxInput(ns(paste0(key, "_enabled")), paste("Include treatment", i), i == 1L),
+            shiny::textInput(ns(paste0(key, "_label")), "Arm label", paste("Treatment", i)),
+            shiny::textAreaInput(ns(paste0(key, "_text")), "Message", rows = 4)))
+        })),
+        shiny::numericInput(ns("runs_per_arm"), "Groups per arm", value = 1, min = 1, step = 1),
+        shiny::numericInput(ns("seed"), "Seed", value = 110, step = 1),
+        shiny::selectInput(ns("prompt_templates"), "Template set",
+          choices = c("Keep recorded wording" = "", "Default" = "default", "Plain" = "plain")),
+        shiny::tags$p("The sidebar sets generation parameters for the continuation. A blank cap",
+                      "leaves the continuation uncapped. The saved prefix stays unchanged."))
+    })
+    cut <- shiny::reactive(fg_before_turn(as.numeric(input$cut %||% 1L)))
+    output$original <- shiny::renderText({
+      shiny::req(nrow(turns()) >= cut()$value)
+      row <- turns()[cut()$value, ]
+      text <- paste(row$handle, row$text, sep = ": ")
+      if (demo()) paste("[DEMO]", text) else text
+    })
+
+    prepare <- function(config, runner) {
+      g <- fg()
+      if (is.null(g)) stop("Load a saved focus group to compare continuations.", call. = FALSE)
+      at <- cut()
+      speaker <- input$speaker %||% ""
+      if (!nzchar(speaker)) speaker <- turns()$speaker_id[at$value]
+      arms <- list(Control = NULL)
+      for (i in seq_len(3L)) {
+        key <- paste0("arm_", i)
+        if (!isTRUE(input[[paste0(key, "_enabled")]] %||% (i == 1L))) next
+        label <- trimws(input[[paste0(key, "_label")]] %||% paste("Treatment", i))
+        text <- input[[paste0(key, "_text")]] %||% ""
+        arms <- c(arms, stats::setNames(list(fg_injection(text, at, from = speaker)), label))
+      }
+      # Preserve the recorded calls. Only the sidebar sets limits and
+      # effort on the calls after the cut.
+      record <- .fg_object_result(g)
+      record$metadata$max_tokens <- NULL
+      record$metadata$reasoning_effort <- NULL
+      templates <- input$prompt_templates %||% ""
+      run_focus_group_arms(record, config, arms, n_groups = input$runs_per_arm %||% 1L,
+        seed = input$seed %||% 110L, prompt_templates = if (nzchar(templates)) templates,
+        verbose = FALSE, .runner = runner)
+    }
+    run <- .fg_live_run(input, output, session, shared, "experiment", prepare, err)
+    result <- run$result
+
+    responses <- shiny::reactive({
+      shiny::req(is.null(run$active()), result())
+      .fg_experiment_responses(run$sessions())
+    })
+    output$comparison <- shiny::renderUI({
+      shiny::req(length(run$sessions()) > 0L, is.null(run$active()))
+      r <- responses()
+      shiny::tagList(
+        shiny::tags$h5("First generated participant response by arm"),
+        shiny::tags$p("Sessions without a generated participant response after the cut",
+                      "are absent from this comparison."),
+        if (!is.null(r)) shiny::tagList(
+          DT::DTOutput(ns("responses")), DT::DTOutput(ns("experiment_summary")),
+          if (max(r$run_id) > 1L && requireNamespace("ggplot2", quietly = TRUE))
+            shiny::plotOutput(ns("experiment_length_plot"), height = "360px")))
+    })
+    output$responses <- DT::renderDT(.fg_datatable(shiny::req(responses())))
     output$experiment_summary <- DT::renderDT({
-      shiny::req(result())
-      summary <- .fg_experiment_summary(result())
-      .fg_datatable(
-        summary,
-        id_cols = character(),
-        page_length = nrow(summary),
-        dom = "t",
-        round_cols = c("mean_words", "sd_words"),
-        round_digits = 1L
-      )
+      .fg_datatable(.fg_experiment_summary(shiny::req(responses())), dom = "t",
+                    round_cols = c("mean_words", "sd_words"), round_digits = 1L)
     })
-
     output$experiment_length_plot <- shiny::renderPlot({
-      shiny::req(
-        result(),
-        max(result()$run_id) > 1L,
-        requireNamespace("ggplot2", quietly = TRUE)
-      )
-      print(.fg_experiment_plot(result()))
+      shiny::req(requireNamespace("ggplot2", quietly = TRUE))
+      print(.fg_experiment_plot(shiny::req(responses())))
     })
+    run
   })
 }

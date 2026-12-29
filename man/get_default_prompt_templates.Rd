@@ -7,36 +7,53 @@
 get_default_prompt_templates()
 }
 \value{
-A named list where each element is a character string representing a prompt template.
-Placeholders like \verb{\\\{\\\{topic\\\}\\\}}, \verb{\\\{\\\{persona_description\\\}\\\}}, etc., are used within
-the templates and will be filled dynamically during the simulation.
+A named list of prompt templates as character strings.
+Placeholders such as \verb{\\\{\\\{topic\\\}\\\}} and \verb{\\\{\\\{persona_description\\\}\\\}}
+are filled during the simulation.
 }
 \description{
-Retrieves a list containing the default prompt templates used by the \code{FocusGroup} package.
-These templates guide the behavior of LLM agents (participants and moderator) during
-different phases and actions within the simulation.
+The default set assumes that participants may agree too readily. It asks
+speakers with a distinct view to rate their desire to speak higher and the
+moderator to probe quick agreement. This can increase dissent. The plain
+set leaves the choice to agree or disagree to the model and omits style
+cues. Both sets ask for two to five sentences. Some built-in guide
+questions differ. Supply your own guide to keep the questions fixed.
 }
 \details{
-Users can retrieve this list, modify specific templates, and then pass the modified list
-to \code{FocusGroup$new()} or higher-level wrapper functions to customize the simulation's prompts.
+Pass "default", "plain", or a named list of replacements to
+\code{\link[=run_focus_group]{run_focus_group()}}, \code{\link[=run_focus_group_arms]{run_focus_group_arms()}}, or \link{FocusGroup}.
+For example, \code{list(participant_turn_instruction =
+"Answer \{\{current_moderator_question\}\} in two sentences.")} changes
+the turn in roleflip mode. Each entry shows the placeholders it uses.
+The package checks replacements before the first call, inserts values
+once, and leaves text inside values as written.
+
+Names such as \code{phase_engagement_1} select individual questions
+for numeric guides. \code{moderator_boundary} wraps a scripted opening
+or closing unless you replace \code{moderator_opening} or
+\code{moderator_closing} for that phase. \code{participant_rules} and
+\code{moderator_rules} supply the standing instructions for each role. The
+default set reads \code{focusgroup.participant_rules} and
+\code{focusgroup.moderator_rules} from R's options. A replacement takes
+precedence. \code{self_state_header} introduces short excerpts from the
+participant's own recent turns in the system message. An empty string
+omits those excerpts.
 }
 \section{Participant templates and message construction}{
 
-Two participant templates ship here, and which one is used depends on the
-message construction (see the \code{message_mode} argument of
-\code{\link[=run_focus_group]{run_focus_group()}}, or \code{options(focusgroup.message_mode=)}).
+\code{message_mode} selects the participant template in \code{\link[=run_focus_group]{run_focus_group()}}.
+Direct R6 sessions use the \code{focusgroup.message_mode} option.
 \itemize{
-\item \code{participant_turn_instruction} is the canonical template for the
-default role-flipped construction. It carries only the current question and
-the turn cue, because the persona, standing rules, and the transcript are
-supplied structurally (a system message plus role-separated turns).
+\item \code{participant_turn_instruction} is the template for the default
+role-flipped message construction. It contains only the current
+question and turn cue. The persona, standing rules, and transcript
+are supplied in a system message and role-separated turns.
 \item \code{participant_utterance_subtle_persona} is the flat template. It
-inlines the persona and the whole
-transcript into one user message, which for a participant in a
-session opens with the sentence that tells it its handle ("In this
-discussion you are P3."). A custom template that contains
-\verb{\\\{\\\{conversation_history\\\}\\\}} or \verb{\\\{\\\{persona_description\\\}\\\}} is treated as a
-flat template and routed through the flat path.
+includes the persona and recent discussion in one user message,
+which starts with the participant's handle ("In this
+discussion you are P3."). A custom template containing
+\verb{\\\{\\\{conversation_history\\\}\\\}} or \verb{\\\{\\\{persona_description\\\}\\\}} is treated
+as a flat template and routed through the flat path.
 }
 }
 
@@ -54,16 +71,19 @@ scale, and \verb{\\\{\\\{probe_question\\\}\\\}}.
 
 \code{summary_participant}, \code{summary_item}, \code{summary_disagreements},
 \code{summary_trajectory}, \code{summary_turn}, and \code{summary_session} are the prompts
-of \code{\link[=summarize_focus_group]{summarize_focus_group()}}, one per unit, and \code{summary_reask} is the
+for \code{\link[=summarize_focus_group]{summarize_focus_group()}}, one per unit. \code{summary_reask} is the
 message that returns a failing reply with its failures. Their placeholders
 are \verb{\\\{\\\{topic\\\}\\\}}, \verb{\\\{\\\{unit\\\}\\\}}, \verb{\\\{\\\{roster\\\}\\\}} (speakers and
 message counts, computed in code), \verb{\\\{\\\{transcript\\\}\\\}},
 \verb{\\\{\\\{probes\\\}\\\}} (empty unless probe answers are included),
 \verb{\\\{\\\{stages\\\}\\\}} (trajectory only), \verb{\\\{\\\{format\\\}\\\}} (the JSON shape the
-reply must take), and, in \code{summary_reask}, \verb{\\\{\\\{failures\\\}\\\}}. They are
-read by \code{\link[=summarize_focus_group]{summarize_focus_group()}} alone; changing them in a session's
-\code{prompt_templates} has no effect, and the \code{templates} argument of
-\code{\link[=summarize_focus_group]{summarize_focus_group()}} replaces them.
+reply must take), and, in \code{summary_reask}, \verb{\\\{\\\{failures\\\}\\\}}.
+\code{\link[=summarize_focus_group]{summarize_focus_group()}} reads these templates. Its \code{templates} argument
+overrides the session's summary wording. Entries with the \code{summary_}
+prefix also supply text for the roster and the JSON format. The
+\code{summary_failure_} entries word each failed check in the request for a
+correction. For example, \code{summary_failure_quote_text} gives the quote
+number, the source and its text.
 }
 
 \examples{

@@ -17,7 +17,7 @@
 \code{x}, invisibly.
 }
 \description{
-Prints the unit, the lengths, the model, the numbers of calls, claims, and
-quotes, and the summaries at the shortest length asked for.
+Prints summaries at the shortest requested length, along with the unit,
+lengths, model, and numbers of calls, claims, and quotes.
 }
 \keyword{internal}

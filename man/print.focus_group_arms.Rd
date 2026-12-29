@@ -15,7 +15,8 @@
 \code{x}, invisibly.
 }
 \description{
-Prints the topic, the branch point, each arm's message count, and the
-total token count.
+Prints the topic and token total. For one group it shows the branch
+point and message counts by arm. For several groups it shows the
+group count and arm names.
 }
 \keyword{internal}

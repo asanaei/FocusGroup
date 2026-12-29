@@ -1,6 +1,3 @@
-# File: R/FocusGroup.R
-# Purpose: Defines the main FocusGroup R6 class for simulation management.
-
 #' @import R6
 #' @import dplyr
 #' @import tidyr
@@ -10,82 +7,85 @@ NULL
 #' FocusGroup R6 Class
 #'
 #' @description
-#' Main R6 class for managing and running a focus group simulation.
-#' It orchestrates the simulation through distinct phases (Opening, Icebreaker,
-#' Engagement, Exploration, Closing) guided by a question script, manages agent
-#' interactions via a turn-taking flow, and provides methods for analysis and
-#' visualization of the conversation.
+#' A `FocusGroup` object runs a moderator guide and stores the discussion.
+#' It also provides methods for analyzing and plotting the transcript.
 #'
 #' @field topic Character. The main topic of the focus group discussion.
-#' @field purpose Character. The primary purpose or research objective of conducting the focus group.
-#' @field agents Named list. A list of `FGAgent` objects participating in the simulation, indexed by their IDs.
-#' @field moderator_id Character. The ID of the agent designated as the moderator.
-#' @field conversation_log List. A chronological log of all messages. Each message is a list
-#'   that includes at least `message_id`, `round`, `item`, `speaker_id`,
-#'   `handle`, `is_moderator`, `text`, `timestamp`, `phase`, and `metadata`,
-#'   along with call metadata: `response_id`, `finish_reason`, `sent_tokens`,
-#'   `rec_tokens`, `total_tokens`, `duration_s`, `provider`, and `model`.
-#'   `message_id` is unique message order; moderator and participant messages
-#'   from one moderator cycle share `round`, and `item` is the guide item the
-#'   message belongs to (0 for the roster row). `speaker_id` is the agent ID
-#'   and `handle` the label the agents saw.
+#' @field purpose Character. The primary purpose or research objective of the
+#'   focus group.
+#' @field agents A named list of session-owned copies of the supplied agents,
+#'   indexed by their IDs. The turn-taking flow uses these copies too.
+#' @field moderator_id Character. The ID of the agent designated as moderator.
+#' @field conversation_log List. A chronological log of all messages. Each
+#'   message is a list that includes at least `message_id`, `round`, `item`,
+#'   `speaker_id`, `handle`, `is_moderator`, `text`, `timestamp`, `phase`,
+#'   and `metadata`, along with the call metadata `response_id`,
+#'   `finish_reason`, `sent_tokens`, `rec_tokens`, `total_tokens`, `duration_s`,
+#'   `provider`, and `model`. `message_id` is unique message order; moderator
+#'   and participant messages from one moderator cycle share `round`, and
+#'   `item` is the guide item the message belongs to (0 for the roster row).
+#'   `speaker_id` is the agent ID and `handle` is the label the agents saw.
 #' @field handles Named character vector. The label under which each agent
 #'   appears to the other agents, named by agent ID; see the `handles`
 #'   argument of `new()`.
 #' @field call_on_silent List. The guide items at which the moderator calls on
-#'   the participants who have not spoken, as `points` (the name of each
-#'   point: `"opening"`, `"midpoint"`, `"end"`, or `"item:<k>"`) and `items`
-#'   (the item numbers). Both are empty when call-ons are off.
+#'   participants who have not spoken, as `points` (the name of each point:
+#'   `"opening"`, `"midpoint"`, `"end"`, or `"item:<k>"`) and `items` (the
+#'   item numbers). Both are empty when call-ons are off.
 #' @field call_on_text Character. The moderator's call-on line;
 #'   `{participant}` is replaced by the participant's handle.
-#' @field turn_taking_flow A `ConversationFlow` object dictating participant turn-taking.
-#' @field prompt_templates List. Holds prompt templates for agent/moderator actions.
-#' @field question_script List. A structured list defining phases and specific questions/actions for the moderator.
-#'   Each element is a list with `phase` (e.g., "opening", "icebreaker_question") and optionally `text` (for specific questions).
-#' @field current_question_text Character. Text of the current question being discussed.
-#' @field current_conversation_summary Character. An LLM-generated summary of earlier parts of the conversation,
-#'   used for managing context length in prompts.
-#' @field final_summary Character. Final LLM-generated summary from the most recent simulation run.
-#' @field message_mode Character. The message construction used by the most recent
-#'   `run_simulation()` ("roleflip" or "flat"), recorded so a saved object can be
-#'   replayed (e.g. in the GUI continuation experiment) with the same construction.
+#' @field turn_taking_flow A `ConversationFlow` object controlling participant
+#'   turn-taking.
+#' @field prompt_templates List. Prompt templates for agent and moderator actions.
+#' @field question_script List. A structured list of moderator phases and
+#'   questions or actions. Each element is a list with `phase` (e.g., "opening",
+#'   "icebreaker_question") and optionally `text` (for specific questions).
+#' @field current_question_text Character. Text of the current question.
+#' @field current_conversation_summary Character. An LLM-generated summary of
+#'   messages outside the prompt window.
+#' @field final_summary Character. Final LLM-generated summary from the most
+#'   recent simulation run.
+#' @field message_mode Character. The message construction used by the most
+#'   recent `run_simulation()` ("roleflip" or "flat"). A saved object can be
+#'   replayed with the same construction, e.g. in the GUI continuation experiment.
 #' @field admin_config An `llm_config` object for group-level model tasks.
-#' @field max_tokens_utterance Integer. Default max tokens for participant utterances.
-#' @field max_tokens_moderator Integer. Default max tokens for moderator utterances.
-#' @field max_tokens_desire Integer. Default max tokens for desire-to-talk queries.
+#' @field max_tokens_utterance Optional token limit for participant utterances.
+#' @field max_tokens_moderator Optional token limit for moderator utterances.
+#' @field max_tokens_desire Optional token limit for desire-to-talk queries.
 #' @field max_tokens_desire_retry Integer. Max tokens for the one retry of a
 #'   desire query whose reply was empty or cut off.
 #' @field max_tokens_summary Integer. Max tokens for the final summary.
 #' @field max_tokens_interim_summary Integer. Max tokens for an interim summary.
 #' @field max_tokens_probe Integer or `NULL`. Max tokens for a probe answer;
-#'   `NULL` uses the agent configuration's limit, or 300 when it sets none.
+#'   `NULL` uses only a limit in the configuration.
 #' @field reasoning_effort `NULL`, one reasoning-effort setting for every call
 #'   type, or a named list of settings by call type (`"moderator"`,
-#'   `"participant"`, `"desire"`, `"summary"`, `"probe"`). A setting is written
-#'   over the configuration's `reasoning_effort` for those calls; `NULL` leaves
-#'   the configurations as they are.
-#' @field max_participant_responses Integer. Maximum number of participant exchanges per round before the moderator can intervene. Can also be set globally via `options(focusgroup.max_participant_responses = N)`.
+#'   `"participant"`, `"desire"`, `"summary"`, `"probe"`). A setting overrides
+#'   the configuration's `reasoning_effort` for those calls; `NULL` leaves
+#'   the configurations unchanged.
+#' @field max_participant_responses Integer. Maximum number of participant
+#'   exchanges per round before the moderator can intervene. Can also be set
+#'   globally via `options(focusgroup.max_participant_responses = N)`.
 #' @field total_tokens_sent Numeric. Tokens sent across all LLM calls in the
 #'   group, as reported; calls that reported no count add nothing.
 #' @field total_tokens_received Numeric. Tokens received across all LLM calls,
 #'   as reported.
-#' @field total_tokens Numeric. Total tokens across all LLM calls: each call's
-#'   reported total, or its sent and received counts when it reported no total.
-#' @field calls_usage_unknown Numeric. Number of calls whose usage was
-#'   incomplete, so that the three token fields are lower bounds when it is
-#'   positive; `NA` when that number cannot be determined, as after a call that
-#'   raised an error.
-#' @field records List. The record of the most recent session: `calls`, one
-#'   entry per model call the session made; `routing`, one entry per speaker
-#'   selection; `probes` and `injections`, described in [run_focus_group()];
-#'   and `info`, the versions, standing rules, and settings in force when the
+#' @field total_tokens Numeric. Total tokens across all LLM calls, using each
+#'   call's reported total or, if absent, its sent and received counts.
+#' @field calls_usage_unknown Numeric. Number of calls with incomplete usage.
+#'   When positive, the three token fields are lower bounds. `NA` when the
+#'   number cannot be determined, as after a call that raised an error.
+#' @field records List. The record of the most recent session. `calls` has one
+#'   entry per model call, and `routing` has one entry per speaker selection.
+#'   `probes` and `injections` are described in [run_focus_group()]. `info`
+#'   contains the versions, standing rules, and settings in force when the
 #'   session started. [run_focus_group()] returns the first four as data
-#'   frames. Objects saved by FocusGroup 0.5.3 and earlier lack it.
+#'   frames. Objects saved by FocusGroup 0.5.3 and earlier lack this field.
 #'
 #' @details
-#' The group's token fields count every model call made on its behalf: the
-#' moderator's and participants' turns with their retries, desire scores,
-#' interim and final summaries, and model analyses run later, such as
+#' The group's token fields count every model call made on its behalf,
+#' including moderator and participant turns and retries, desire scores,
+#' interim and final summaries, and later model analyses such as
 #' `analyze_themes()`. [run_focus_group()] describes how unreported usage is
 #' handled. A transcript imported with [focus_group_from_transcript()] adds
 #' no calls. Objects saved by FocusGroup 0.5.2 and earlier lack
@@ -94,29 +94,28 @@ NULL
 #' A session run by [run_focus_group()] carries a `session_status` attribute,
 #' a list with `complete` and `failure` as in that function's `metadata`.
 #'
-#' Every prompt shows the agents under their handles, never under their IDs:
-#' the participants' turns, the moderator's lines, desire scores, probes, and
-#' the interim summary that stands in for messages the prompt window no
-#' longer holds. The researcher's records, the log and the routing record
-#' among them, keep the IDs. Each participant's system message names its
-#' handle ("In this discussion you are P3.").
+#' Participants and the moderator see each other's handles. The log
+#' and routing records keep the agent IDs. The final summary request
+#' includes IDs when they differ from handles. A participant learns
+#' its handle in the system message or at the start of a flat message.
 #'
 #' The moderator calls on silent participants at the guide items given by
-#' `call_on_silent`. When the discussion of such an item ends, each
-#' participant who has not spoken since the previous call-on point (or the
-#' start of the session) is asked, in roster order, by the line in
-#' `call_on_text`, delivered as written with no model call; the participant
-#' then answers, without a desire score, and the routing record gives the
-#' turn the rule `"called_on"`. With the default guide of
+#' `call_on_silent`. At the end of each such item's discussion, the moderator
+#' calls on each participant who has not spoken since the previous call-on
+#' point (or the start of the session). Participants are called in roster
+#' order, using the line in `call_on_text` as written, without a model call.
+#' Each participant then answers without a desire score, and the routing
+#' record gives the turn the rule `"called_on"`. With the default guide of
 #' [run_focus_group()] the points are items 2, 4, and 7. Krueger (2002)
 #' describes the opening question of a focus group as a round robin; the
 #' first point gives every participant a turn early in the session.
 #'
-#' A moderator line whose last question opens or closes with one
-#' participant's handle ("P3, do you agree?", "P3: what do you think?",
-#' "Could you say more, P3?"), or is a short follow-up naming one ("And
-#' P3?", "What about P3?", "How about P3?"), and does not also ask the
-#' group, gives that participant the next turn, with the rule `"addressed"`.
+#' A moderator line gives a participant the next turn with the rule
+#' `"addressed"` if its last question opens or closes with that participant's
+#' handle ("P3, do you agree?", "P3: what do you think?", "Could you say
+#' more, P3?"), or if it is a short follow-up naming the participant ("And
+#' P3?", "What about P3?", "How about P3?"). The line must not also ask the
+#' group.
 #'
 #' @references Krueger, R. A. (2002). *Designing and Conducting Focus Group
 #'   Interviews*. University of Minnesota.
@@ -148,18 +147,22 @@ FocusGroup <- R6::R6Class("FocusGroup",
     conversation_log = list(),
     turn_taking_flow = NULL,
     prompt_templates = list(),
+    #' @field template_set The name of the set, or "custom" for replacements.
+    template_set = NULL,
+    #' @field context_limit The estimated token limit for conversation history.
+    context_limit = 64000L,
     question_script = list(),
     current_question_text = NULL,
     current_conversation_summary = NULL,
     final_summary = NULL,
     message_mode = NULL,
     admin_config = NULL,
-    max_tokens_utterance = 160,
-    max_tokens_moderator = 400,
-    max_tokens_desire = 16,
-    max_tokens_desire_retry = 256L,
-    max_tokens_summary = 400,
-    max_tokens_interim_summary = 250L,
+    max_tokens_utterance = NULL,
+    max_tokens_moderator = NULL,
+    max_tokens_desire = NULL,
+    max_tokens_desire_retry = NULL,
+    max_tokens_summary = NULL,
+    max_tokens_interim_summary = NULL,
     max_tokens_probe = NULL,
     reasoning_effort = NULL,
     max_participant_responses = 2L,
@@ -172,7 +175,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
     call_on_silent = NULL,
     call_on_text = NULL,
 
-    #' @description Initialize a new FocusGroup simulation.
+    #' @description Create a focus group session.
     #' @param topic Character. The main discussion topic.
     #' @param purpose Character. The primary purpose of the focus group.
     #' @param agents Named list of initialized `FGAgent` objects, each named
@@ -180,19 +183,21 @@ FocusGroup <- R6::R6Class("FocusGroup",
     #' @param moderator_id Character. The ID of the agent acting as moderator.
     #' @param turn_taking_flow An initialized `ConversationFlow` object.
     #' @param question_script List. Moderator's script defining phases and questions.
-    #'        If empty, a minimal default script (opening, generic discussion, closing) is used.
+    #'        An empty list uses an opening, a discussion of the topic, and a
+    #'        closing.
     #'        An item with `verbatim = TRUE` is delivered as its `text` reads,
     #'        with no model call; it must have a text.
-    #' @param prompt_templates List. Custom prompt templates. Defaults are used if not provided.
+    #' @param prompt_templates The set "default" or "plain", or a named list
+    #'   of replacements. See [get_default_prompt_templates()].
+    #' @param context_limit The estimated number of tokens of history to keep.
+    #'   Four characters count as one token. This estimate runs low for
+    #'   non-Latin scripts. The latest message always stays in the history.
     #' @param admin_config An `llm_config` object for administrative model tasks.
     #'   If `NULL`, the moderator's explicitly supplied `config` is used.
     #' @param max_tokens_config List. Optional. Named list with `utterance`,
     #'   `moderator`, `desire`, `desire_retry`, `summary`, `interim_summary`,
-    #'   and `probe` to override the default max token limits (160, 400, 16,
-    #'   256, 400, 250, and the configuration's own limit or 300) for these
-    #'   call types. A model that reasons
-    #'   before answering needs `desire` and `desire_retry` large enough to hold
-    #'   its reasoning and the score.
+    #'   and `probe`. The model configuration takes precedence. An unset
+    #'   limit adds no cap to a request.
     #' @param max_participant_responses Integer. Optional. Maximum participant exchanges per round before moderator intervention.
     #'        Defaults to `getOption("focusgroup.max_participant_responses", 2L)`.
     #'        It must be one positive whole number.
@@ -200,8 +205,8 @@ FocusGroup <- R6::R6Class("FocusGroup",
     #'   for the `reasoning_effort` field.
     #' @param handles The labels under which the agents see each other.
     #'   `NULL` (the default) shows the participants as `"P1"`, `"P2"`, ...
-    #'   in roster order and the moderator as `"Moderator"`, so the IDs given
-    #'   to the agents never reach a prompt; a participant whose ID is already
+    #'   in roster order and the moderator as `"Moderator"`. By default
+    #'   a participant whose ID is already
     #'   `"P1"` to `"P99"` keeps it, and the others take the numbers that are
     #'   no agent's ID, the moderator's included, so that a neutral handle
     #'   never names a different agent's ID. `"ids"` shows the agent IDs, with
@@ -231,8 +236,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
                           max_participant_responses = NULL,
                           reasoning_effort = NULL, handles = NULL,
                           call_on_silent = c("opening", "midpoint", "end"),
-                          call_on_text = NULL) {
-      # Validations
+                          call_on_text = NULL, context_limit = 64000L) {
       if (!is.character(topic) || length(topic) != 1 || nchar(topic) == 0) stop("'topic' must be a non-empty character string.")
       if (!is.character(purpose) || length(purpose) != 1 || nchar(purpose) == 0) stop("'purpose' must be a non-empty character string.")
       if (!is.list(agents) || length(agents) < 1 || !all(sapply(agents, inherits, "FGAgent"))) stop("'agents' must be a list of at least one FGAgent object.")
@@ -257,7 +261,12 @@ FocusGroup <- R6::R6Class("FocusGroup",
              call. = FALSE)
       }
       self$handles <- .fg_resolve_handles(handles, agent_ids, moderator_id)
-      self$call_on_text <- .fg_check_call_on_text(call_on_text)
+      self$context_limit <- .fg_positive_whole(context_limit, "context_limit")
+      self$prompt_templates <- .fg_templates(prompt_templates)
+      self$template_set <- if (!length(prompt_templates)) "default" else
+        if (is.character(prompt_templates)) prompt_templates else "custom"
+      self$call_on_text <- .fg_check_call_on_text(call_on_text %||% self$prompt_templates$call_on_text)
+      self$prompt_templates$call_on_text <- self$call_on_text
       if (identical(handles, "ids")) {
         rlang::inform(paste0("The agents will see each other under their IDs: ",
                              paste(agent_ids, collapse = ", "), "."),
@@ -266,16 +275,18 @@ FocusGroup <- R6::R6Class("FocusGroup",
 
       self$topic <- topic
       self$purpose <- purpose
-      self$agents <- agents
+      # A session owns the agents whose handles, wording and usage it records.
+      self$agents <- lapply(agents, .fg_copy_agent,
+                            report = attr(agents, "rendering_report", exact = TRUE))
+      attributes(self$agents) <- attributes(agents)
       self$moderator_id <- moderator_id
       if (!is.null(self$agents[[moderator_id]])) {
         self$agents[[moderator_id]]$is_moderator <- TRUE
         self$agents[[moderator_id]]$role <- "moderator"
       }
-      # An agent saved by FocusGroup 0.5.4 or earlier has no handle field and
-      # matches its own turns by ID, so it keeps its ID as its handle, and
-      # the other agents see that ID.
-      legacy <- agent_ids[!vapply(self$agents, function(a) "handle" %in% names(a),
+      # An agent without a handle field recognizes its turns by ID.
+      # The other agents must see that speaker under the same ID.
+      legacy <- agent_ids[!vapply(agents, function(a) "handle" %in% names(a),
                                   logical(1))]
       legacy <- legacy[self$handles[legacy] != legacy]
       if (length(legacy)) {
@@ -283,15 +294,13 @@ FocusGroup <- R6::R6Class("FocusGroup",
         shared <- self$handles[duplicated(tolower(self$handles)) |
                                  duplicated(tolower(self$handles), fromLast = TRUE)]
         if (length(shared)) {
-          stop("Agent(s) ", paste(legacy, collapse = ", "), " come from an earlier ",
-               "version of FocusGroup and keep their IDs as handles, which then ",
-               "would be shared: ", paste(unique(shared), collapse = ", "), ".",
+          stop("Agent(s) ", paste(legacy, collapse = ", "), " use their IDs as handles. ",
+               "The roster would share these handles: ", paste(unique(shared), collapse = ", "), ".",
                call. = FALSE)
         }
-        warning("Agent(s) ", paste(legacy, collapse = ", "), " come from an earlier ",
-                "version of FocusGroup and recognize their own turns by ID, so the ",
-                "other agents see them under their IDs. Build them anew to use ",
-                "handles.", call. = FALSE)
+        warning("Agent(s) ", paste(legacy, collapse = ", "), " use their IDs as handles ",
+                "because they have no handle field. Recreate them to assign handles.",
+                call. = FALSE)
       }
       # A participant whose ID is the moderator's handle could not be told
       # from the moderator in an injection's `from` or in the records.
@@ -304,8 +313,9 @@ FocusGroup <- R6::R6Class("FocusGroup",
              "moderator. Give the participant another ID, or the moderator another ",
              "handle, as in `handles = c(", moderator_id, " = \"Host\")`.", call. = FALSE)
       }
-      private$claim_handles()
-      self$turn_taking_flow <- turn_taking_flow
+      private$claim_handles(render = FALSE)
+      self$turn_taking_flow <- turn_taking_flow$clone(deep = TRUE)
+      self$turn_taking_flow$agents <- self$agents
       self$conversation_log <- list()
       self$final_summary <- NULL
 
@@ -334,9 +344,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
                character(1)))
       private$current_phase_index <- 0
 
-      default_prompts_list <- get_default_prompt_templates()
-      self$prompt_templates <- utils::modifyList(default_prompts_list, prompt_templates %||% list())
-
       self$admin_config <- admin_config %||% self$agents[[moderator_id]]$config
       if (!is.null(self$admin_config) &&
           !inherits(self$admin_config, "llm_config")) {
@@ -344,29 +351,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
              call. = FALSE)
       }
 
-      self$max_tokens_utterance <- max_tokens_config$utterance %||% self$max_tokens_utterance
-      self$max_tokens_moderator <- max_tokens_config$moderator %||% self$max_tokens_moderator
-      self$max_tokens_desire <- max_tokens_config$desire %||% self$max_tokens_desire
-      self$max_tokens_desire_retry <- max_tokens_config$desire_retry %||% self$max_tokens_desire_retry
-      self$max_tokens_summary <- max_tokens_config$summary %||% self$max_tokens_summary
-      self$max_tokens_interim_summary <- max_tokens_config$interim_summary %||%
-        self$max_tokens_interim_summary
-      self$max_tokens_probe <- max_tokens_config$probe
-      unknown_caps <- setdiff(names(max_tokens_config %||% list()),
-                              c("utterance", "moderator", "desire", "desire_retry",
-                                "summary", "interim_summary", "probe"))
-      if (length(unknown_caps)) {
-        stop("Unknown `max_tokens_config` element(s): ",
-             paste(unknown_caps, collapse = ", "), ".", call. = FALSE)
-      }
-      for (cap in names(max_tokens_config %||% list())) {
-        value <- max_tokens_config[[cap]]
-        if (!is.numeric(value) || length(value) != 1L || is.na(value) ||
-            !is.finite(value) || value < 1 || value != floor(value)) {
-          stop("`max_tokens_config$", cap, "` must be one positive whole number.",
-               call. = FALSE)
-        }
-      }
+      .fg_set_caps(self, max_tokens_config)
       self$reasoning_effort <- .fg_validate_reasoning_effort(reasoning_effort)
       self$max_participant_responses <- as.integer(response_limit)
 
@@ -380,17 +365,16 @@ FocusGroup <- R6::R6Class("FocusGroup",
     #' @description Run the full focus group simulation.
     #' Iterates through the `question_script` phases or a specified number of rounds.
     #' @param num_rounds Integer. Optional. Maximum number of moderator cycles to run. If `NULL` (default),
-    #'   the simulation runs until the `question_script` is exhausted or the moderator
-    #'   decides to end. If both `num_rounds` and `question_script` are provided,
-    #'   the simulation stops at whichever condition is met first.
+    #'   the simulation runs through the guide. A round limit can end
+    #'   the session earlier.
     #' @param verbose Logical. If `TRUE`, prints progress and utterances to the console.
     #' @param injections Optional [fg_injection()] or list of injections to
     #'   place into the session at their points.
     #' @param probes Optional [fg_probe()] or list of probes to ask at their
     #'   points; the answers go to `records$probes`, never to the log.
     #' @param final_summary Logical. `TRUE` (the default) ends the session
-    #'   with a model-written summary in `final_summary`; `FALSE` makes no
-    #'   summary call and leaves `final_summary` `NULL`.
+    #'   with a model summary in `final_summary`. With `FALSE` the field stays
+    #'   `NULL`. Interim summaries can still run.
     #' @return Invisibly returns the `conversation_log`. When a call fails,
     #'   the error propagates and the messages completed so far remain in
     #'   `conversation_log`. A failed final summary is not an error: it warns
@@ -401,15 +385,39 @@ FocusGroup <- R6::R6Class("FocusGroup",
     run_simulation = function(num_rounds = NULL, verbose = FALSE,
                               injections = NULL, probes = NULL,
                               final_summary = TRUE) {
-      private$check_unused()
-      .fg_check_flag(final_summary, "final_summary")
-      private$prepare_plan(.fg_injection_list(injections), .fg_probe_list(probes))
-      # Record the active message construction so a saved object replays the same
-      # way (e.g. the GUI continuation experiment).
-      self$message_mode <- .fg_message_mode()
-      private$start_records(final_summary)
-      private$with_records(private$run_session(num_rounds, verbose))
+      private$begin_simulation(num_rounds, verbose, injections, probes, final_summary)
+      private$with_records({
+        private$session_continue(verbose)
+        private$session_finish(verbose)
+      })
       invisible(self$conversation_log)
+    },
+
+    #' @description Prepare a session or one continuation for the studio.
+    #' @param probes Private questions for the participants.
+    #' @param final_summary Whether to summarize the completed discussion.
+    #' @param arm The name of the continuation, or `NULL` for a fresh session.
+    #' @param injections Messages to insert in this arm.
+    #' @param branch_event The checkpoint where this arm starts.
+    #' @return A function that advances one turn and returns `TRUE` when
+    #'   the session has finished.
+    turn_step = function(probes = NULL, final_summary = TRUE, arm = NULL, injections = list(),
+                         branch_event = NULL) {
+      if (is.null(arm)) {
+        private$begin_simulation(NULL, FALSE, injections, probes, final_summary)
+      } else {
+        self$records$info$started <- as.POSIXct(Sys.time(), tz = "UTC")
+        private$begin_branch(arm, injections, probes, branch_event, FALSE)
+      }
+      finished <- FALSE
+      function() {
+        if (finished) return(TRUE)
+        private$with_records({
+          finished <<- identical(private$session_continue(FALSE, one_turn = TRUE), "done")
+          if (finished) private$session_finish(FALSE)
+        })
+        finished
+      }
     },
 
     #' @description Run the session up to a branch point once, then continue
@@ -469,8 +477,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
         prefix_messages = length(self$conversation_log),
         prefix_last_message_id = as.integer(
           self$conversation_log[[length(self$conversation_log)]]$message_id),
-        prefix_calls = length(self$records$calls),
-        prefix_hash = .fg_prefix_hash(self$conversation_log))
+        prefix_calls = length(self$records$calls))
       if (verbose) {
         cat("
 --- Branch point ", .fg_event_label(branch_event), " reached after ",
@@ -486,10 +493,9 @@ FocusGroup <- R6::R6Class("FocusGroup",
     #' @param summary_level Integer (1-3). 1: Prose overview, 2: Detailed bulleted, 3: Short bulleted takeaways.
     #' @param max_tokens Integer. Optional. Max tokens for the summary.
     #' @param internal_call Logical. Marks a summary made for context
-    #'   management during the session. It does not change the call: the
-    #'   call's usage is added to the group's token fields either way, and to
-    #'   no agent's. A session's call record lists such a summary as
-    #'   `"interim_summary"`.
+    #'   management during the session. It sets the call type to
+    #'   `"interim_summary"` in the session's call record. Both types add
+    #'   usage to the group totals.
     #' @param transcript_override Character. Optional. If provided, this transcript is summarized instead of `self$conversation_log`.
     #' @param .runner Optional function used instead of live model calls. It
     #'   receives a data frame with `config` and `messages` list-columns and
@@ -515,6 +521,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
       if (!summary_level %in% 1:3) stop("'summary_level' must be 1, 2, or 3.")
 
+      templates <- self$prompt_templates
       transcript_to_use <- transcript_override
       if (is.null(transcript_to_use)) {
           # Labeled by handle, the label the speakers' own text refers to,
@@ -529,11 +536,11 @@ FocusGroup <- R6::R6Class("FocusGroup",
           transcript_to_use <- paste(vapply(shown, function(msg) {
             handle <- private$handle_of(msg$speaker_id)
             id <- if (!identical(handle, msg$speaker_id)) {
-              paste0("ID ", msg$speaker_id, ", ")
+              replace_placeholders(templates$summary_id, list(id = msg$speaker_id))
             } else ""
-            paste0(handle, " (", id, "Message ", msg$message_id,
-                   ", Round ", msg$round, ", Phase: ", msg$phase, "): ",
-                   msg$text)
+            replace_placeholders(templates$summary_row, list(
+              handle = handle, id = id, message_id = msg$message_id, round = msg$round,
+              phase = msg$phase, text = msg$text))
           }, character(1)), collapse = "\n\n")
       }
       if (!is.character(transcript_to_use) || length(transcript_to_use) != 1L ||
@@ -542,53 +549,14 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
 
-      topic_context <- paste0("The main topic of the discussion was: ", self$topic, "\n",
-                              "The purpose of the focus group was: ", self$purpose, "\n\n")
-
-      level_instructions <- ""
-      estimated_tokens <- NULL # For LLM call
-
-      if (summary_level == 1) {
-        level_instructions <- "Provide a concise prose summary (approx. 200-300 words) of the focus group discussion. Focus on main themes, overall sentiment, key agreements/disagreements, and broad conclusions."
-        estimated_tokens <- max_tokens %||% 400
-      } else if (summary_level == 2) {
-        level_instructions <- "Analyze the focus group transcript and provide a detailed, bulleted summary. Highlight key quotes (attributed), anecdotes, new arguments, surprising statements, and points of agreement/disagreement. Organize logically."
-        estimated_tokens <- max_tokens %||% 1000
-      } else if (summary_level == 3) { # Short, for context window or quick overview
-        level_instructions <- "Provide a very short, bulleted overall summary (approx. 3-5 key bullet points) of the most critical takeaways. Focus on impactful points, arguments, and surprising insights. Keep it extremely concise."
-        estimated_tokens <- max_tokens %||% 150
-      }
-
-      full_prompt <- paste0(
-        topic_context,
-        level_instructions,
-        "\n\nHere is the transcript (or relevant portion):\n--------------------\n",
-        transcript_to_use,
-        "\n--------------------\nSummary:"
-      )
-
-      current_call_config <- config
-      if (!is.null(estimated_tokens)) {
-        current_call_config$model_params$max_tokens <- estimated_tokens
-      }
-
-      response_obj <- .fg_call_llm(
-        config = current_call_config,
-        .usage = function(u) .fg_record_group(self, u),
-        messages = list(list(role = "user", content = full_prompt)),
-        .runner = .runner,
-        tries = 5,
-        wait_seconds = 2,
-        backoff_factor = 3,
-        .call = list(type = if (isTRUE(internal_call)) "interim_summary" else "summary")
-      )
-      summary_text <- .fg_response_text(response_obj)
-      .fg_note_call(response_obj, cleaned_text = summary_text)
-
-      if (!nzchar(trimws(summary_text))) {
-        stop("Summarization returned an empty model response.", call. = FALSE)
-      }
-      return(summary_text)
+      task <- c("summary_overview", "summary_details", "summary_takeaways")[[summary_level]]
+      full_prompt <- replace_placeholders(templates$discussion_summary, list(
+        topic = self$topic, focus_group_purpose = self$purpose,
+        task = templates[[task]], transcript = transcript_to_use))
+      type <- if (internal_call) "interim_summary" else "summary"
+      config <- .fg_with_params(config, .fg_call_params(self, "summary"), max_tokens)
+      .fg_reply(config, list(list(role = "user", content = full_prompt)), .runner,
+                function(u) .fg_record_group(self, u), type, templates$analysis_retry)$text
     },
 
     # --- Analysis Methods ---
@@ -603,7 +571,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
 
       if (length(filtered_log) == 0) {
         warning("Filtered conversation log is empty for basic analysis.")
-        # Return empty structure consistent with non-empty case
         all_agent_ids <- names(self$agents)
         speaker_stats_df <- dplyr::tibble(
           speaker_id = all_agent_ids,
@@ -655,11 +622,10 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
 
-      full_transcript_text <- paste(sapply(filtered_log, function(msg) {
-        paste0(msg$speaker_id, " (Message ", msg$message_id,
-               ", Round ", msg$round, ", Phase: ", msg$phase, "): ",
-               msg$text)
-      }), collapse = "\n\n")
+      full_transcript_text <- paste(vapply(filtered_log, function(msg) {
+        replace_placeholders_known(self$prompt_templates$analysis_row,
+                             msg[c("speaker_id", "message_id", "round", "phase", "text")])
+      }, character(1)), collapse = "\n\n")
 
       return(list(speaker_stats = speaker_stats_df, full_transcript = full_transcript_text))
     },
@@ -679,7 +645,9 @@ FocusGroup <- R6::R6Class("FocusGroup",
     #' @param seed Integer or NULL. Seed for the LDA control (default 110);
     #'   `NULL` leaves it unset.
     #' @param ... Additional arguments to `topicmodels::LDA()`.
-    #' @return A list with LDA model, topic terms, and document-topic proportions. `NULL` on failure.
+    #' @return A list with the LDA model, topic terms, and document-topic
+    #'   proportions. Missing required packages raise an error. If the model
+    #'   cannot be fitted, the method warns and returns `NULL`.
     analyze_topics = function(num_topics = 5, min_doc_length = 20,
                               top_n_terms = 10, message_ids = NULL,
                               speaker_ids = NULL, seed = 110,
@@ -696,13 +664,11 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Extract texts and speaker IDs
         texts <- sapply(filtered_log, function(x) x$text)
         speaker_ids_vec <- sapply(filtered_log, function(x) x$speaker_id)
 
         speaker_texts <- .fg_topic_documents(texts, speaker_ids_vec, unit)
 
-        # Filter documents by minimum length
         word_counts <- .fg_word_count(speaker_texts)
         valid_docs <- names(speaker_texts)[word_counts >= min_doc_length]
 
@@ -723,10 +689,8 @@ FocusGroup <- R6::R6Class("FocusGroup",
             num_topics, length(valid_docs)), call. = FALSE)
         }
 
-        # Create document-term matrix using tidytext
         valid_texts <- speaker_texts[valid_docs]
 
-        # Convert to tidy format and create DTM
         tidy_docs <- dplyr::tibble(
           document = names(valid_texts),
           text = valid_texts
@@ -736,34 +700,27 @@ FocusGroup <- R6::R6Class("FocusGroup",
           dplyr::filter(nchar(.data$word) > 2) %>%
           dplyr::count(.data$document, .data$word, sort = TRUE)
 
-        # Cast to DTM
         dtm <- tidy_docs %>%
           tidytext::cast_dtm(.data$document, .data$word, .data$n)
 
-        # Check if DTM has sufficient terms
         if (ncol(dtm) < 5) {
           warning("Not enough unique terms for meaningful topic modeling")
           return(NULL)
         }
 
-        # Run LDA
         lda_control <- if (is.null(seed)) list() else list(seed = as.integer(seed))
         lda_model <- topicmodels::LDA(dtm, k = num_topics, control = lda_control, ...)
 
-        # Extract topic-term probabilities (beta)
         topics_beta <- tidytext::tidy(lda_model, matrix = "beta")
 
-        # Get top terms for each topic
         top_terms <- topics_beta %>%
           dplyr::group_by(.data$topic) %>%
           dplyr::slice_max(.data$beta, n = top_n_terms, with_ties = FALSE) %>%
           dplyr::ungroup() %>%
           dplyr::arrange(.data$topic, dplyr::desc(.data$beta))
 
-        # Extract document-topic probabilities (gamma)
         topics_gamma <- tidytext::tidy(lda_model, matrix = "gamma")
 
-        # Create topic labels based on top terms
         topic_labels <- top_terms %>%
           dplyr::group_by(.data$topic) %>%
           dplyr::slice_head(n = 3) %>%
@@ -804,22 +761,18 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Extract texts and speaker IDs
         texts <- sapply(filtered_log, function(x) x$text)
         speaker_ids_vec <- sapply(filtered_log, function(x) x$speaker_id)
 
-        # Create a data frame for analysis
         text_df <- dplyr::tibble(
           speaker_id = speaker_ids_vec,
           text = texts
         )
 
-        # Aggregate by speaker to create documents
         speaker_docs <- text_df %>%
           dplyr::group_by(.data$speaker_id) %>%
           dplyr::summarise(document = paste(.data$text, collapse = " "), .groups = 'drop')
 
-        # Tokenize and calculate TF-IDF using tidytext approach
         tfidf_results <- speaker_docs %>%
           tidytext::unnest_tokens(.data$word, .data$document, ...) %>%
           dplyr::anti_join(tidytext::stop_words, by = "word") %>%
@@ -860,14 +813,11 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Extract texts and speaker IDs
         texts <- sapply(filtered_log, function(x) x$text)
         speaker_ids_vec <- sapply(filtered_log, function(x) x$speaker_id)
 
-        # Aggregate by speaker
         speaker_texts <- tapply(texts, speaker_ids_vec, paste, collapse = " ")
 
-        # Filter out speakers with very short texts (less than 10 words)
         speaker_word_counts <- .fg_word_count(speaker_texts)
         valid_speakers <- names(speaker_texts)[speaker_word_counts >= 10]
 
@@ -876,12 +826,10 @@ FocusGroup <- R6::R6Class("FocusGroup",
           return(dplyr::tibble())
         }
 
-        # Create corpus for valid speakers only
         valid_texts <- speaker_texts[valid_speakers]
         corpus <- quanteda::corpus(valid_texts)
         quanteda::docnames(corpus) <- valid_speakers
 
-        # Calculate readability measures
         readability_stats <- quanteda.textstats::textstat_readability(corpus, measure = measures)
 
         # Convert to tibble and add speaker_id column. textstat_readability()
@@ -891,7 +839,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
         result$speaker_id <- as.character(result$document)
         result$document <- NULL
 
-        # Reorder columns to put speaker_id first
         result <- result %>%
           dplyr::select("speaker_id", dplyr::everything()) %>%
           dplyr::arrange(.data$speaker_id)
@@ -922,6 +869,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
         stop("`config` must be an `llm_config` object.", call. = FALSE)
       }
 
+      .fg_templates(self$prompt_templates["analysis_row"])
       analysis_data <- self$analyze(message_ids = message_ids,
                                     speaker_ids = speaker_ids)
       if (nchar(trimws(analysis_data$full_transcript)) == 0 || analysis_data$full_transcript == "Filtered conversation log is empty.") {
@@ -938,26 +886,12 @@ FocusGroup <- R6::R6Class("FocusGroup",
         )
       )
 
-      current_call_config <- config
-      current_call_config$model_params$max_tokens <- 800
-
-      response_obj <- .fg_call_llm(
-        config = current_call_config,
-        .usage = function(u) .fg_record_group(self, u),
-        messages = list(list(role = "user", content = theme_prompt)),
-        .runner = .runner,
-        tries = 5,
-        .call = list(type = "themes")
-      )
-
-      themes_summary <- .fg_response_text(response_obj)
-      if (!nzchar(trimws(themes_summary))) {
-        stop("Thematic analysis returned an empty model response.", call. = FALSE)
-      }
-      themes_summary
+      .fg_reply(.fg_with_params(config, .fg_call_params(self, "themes")),
+                list(list(role = "user", content = theme_prompt)), .runner,
+                function(u) .fg_record_group(self, u), "themes",
+                self$prompt_templates$analysis_retry)$text
     },
 
-    # analyze_sentiment removed
 
     #' @description Perform statistical analysis on conversation patterns.
     #' @param message_ids Integer vector. Optional `message_id` values to analyze.
@@ -971,7 +905,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Convert to data frame format for analysis
         conv_df <- dplyr::bind_rows(lapply(filtered_log, function(x) {
           dplyr::tibble(
             speaker_id = x$speaker_id,
@@ -982,7 +915,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
           )
         }))
 
-        # Calculate basic statistics by speaker and phase
         stats <- conv_df %>%
           dplyr::group_by(.data$speaker_id, .data$phase) %>%
           dplyr::summarise(
@@ -992,12 +924,10 @@ FocusGroup <- R6::R6Class("FocusGroup",
             .groups = "drop"
           )
 
-        # Perform ANOVA on word count by phase if multiple phases exist
         word_aov <- if(length(unique(stats$phase)) > 1) {
           stats::aov(words ~ phase, data = stats)
         } else NULL
 
-        # Calculate phase participation statistics
         phase_stats <- stats %>%
           dplyr::group_by(.data$phase) %>%
           dplyr::summarise(
@@ -1006,7 +936,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
             .groups = "drop"
           )
 
-        # Calculate correlation between messages and words
         cor_test <- if(nrow(stats) > 2) {
           stats::cor.test(stats$messages, stats$words)
         } else NULL
@@ -1038,7 +967,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Convert to data frame format
         conv_df <- dplyr::bind_rows(lapply(filtered_log, function(x) {
           dplyr::tibble(
             speaker_id = x$speaker_id,
@@ -1047,7 +975,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
           )
         }))
 
-        # Calculate participation metrics
         participation <- conv_df %>%
           dplyr::group_by(.data$speaker_id) %>%
           dplyr::summarise(
@@ -1071,7 +998,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
             dplyr::arrange(.data$speaker_id)
         }
 
-        # Calculate participation percentages
         total_messages <- sum(participation$messages)
         total_words <- sum(participation$words)
 
@@ -1082,7 +1008,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
           ) %>%
           dplyr::relocate("called_on", .after = "word_percentage")
 
-        # Calculate dominance metrics
         max_message_pct <- max(participation$message_percentage)
         min_message_pct <- min(participation$message_percentage)
         message_range <- max_message_pct - min_message_pct
@@ -1113,7 +1038,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Convert to data frame format
         conv_df <- dplyr::bind_rows(lapply(filtered_log, function(x) {
           dplyr::tibble(
             speaker_id = x$speaker_id,
@@ -1122,7 +1046,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
           )
         }))
 
-        # Calculate response patterns by speaker
         response_patterns <- conv_df %>%
           dplyr::group_by(.data$speaker_id) %>%
           dplyr::summarise(
@@ -1133,7 +1056,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
             .groups = "drop"
           )
 
-        # Calculate interaction patterns
         first_message <- min(conv_df$message_id)
         last_message <- max(conv_df$message_id)
 
@@ -1167,7 +1089,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Convert to data frame format and filter questions
         conv_df <- dplyr::bind_rows(lapply(filtered_log, function(x) {
           dplyr::tibble(
             speaker_id = x$speaker_id,
@@ -1176,7 +1097,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
           )
         }))
 
-        # Extract questions and analyze patterns
         questions <- conv_df %>%
           dplyr::filter(grepl("\\?", .data$text)) %>%
           dplyr::group_by(.data$speaker_id, .data$phase) %>%
@@ -1186,7 +1106,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
             .groups = "drop"
           )
 
-        # Analyze question distribution by phase
         question_dist <- questions %>%
           dplyr::group_by(.data$phase) %>%
           dplyr::summarise(
@@ -1212,7 +1131,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
     #' @return A list with bigram and trigram analysis.
     analyze_key_phrases = function(min_freq = 2, message_ids = NULL,
                                    speaker_ids = NULL) {
-      # Ensure tidytext and dplyr are available
       if (!all(sapply(c("tidytext", "dplyr", "tidyr"), requireNamespace, quietly = TRUE))) {
         stop("Packages tidytext, dplyr, and tidyr are required for key phrase analysis.")
       }
@@ -1225,7 +1143,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
 
       tryCatch({
-        # Create a tibble from the conversation log
         conv_tibble <- dplyr::tibble(
           doc_id = seq_along(filtered_log), # Each message as a document for n-gram extraction
           text = sapply(filtered_log, function(x) x$text %||% "")
@@ -1297,14 +1214,12 @@ FocusGroup <- R6::R6Class("FocusGroup",
       filtered_log <- private$get_filtered_log()
       if (length(filtered_log) == 0) {
         warning("No conversation data available for plotting")
-        # Return an empty plot with a message
         return(ggplot2::ggplot() +
-                 ggplot2::labs(title = "Participation Timeline",
+                 ggplot2::labs(caption = private$demo_caption(), title = "Participation Timeline",
                                subtitle = "No conversation data available") +
                  ggplot2::theme_void()) # Using theme_void for a completely empty plot
       }
 
-      # Create a data frame from the conversation log
       # Ensure speaker_id and phase are handled if they could be NULL (though phase defaults to "unknown")
       conv_df <- dplyr::bind_rows(lapply(filtered_log, function(x) {
         dplyr::tibble(
@@ -1333,7 +1248,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
         ggplot2::geom_line(linewidth = 1.2) +
         ggplot2::geom_point(size = 2.8) + ggplot2::geom_point(size = 1,color='white') + ggplot2::coord_flip() +
         ggplot2::labs(
-          title = "Participation Timeline",
+          caption = private$demo_caption(), title = "Participation Timeline",
           subtitle = "Cumulative messages by participant across phases",
           x = "Phase",
           y = "Cumulative Messages",
@@ -1353,7 +1268,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       if (length(filtered_log) == 0) {
         warning("No conversation data available for plotting")
         return(ggplot2::ggplot() +
-                 ggplot2::labs(title = "Word Count Distribution",
+                 ggplot2::labs(caption = private$demo_caption(), title = "Word Count Distribution",
                                subtitle = "No conversation data available") +
                  ggplot2::theme_void())
       }
@@ -1377,7 +1292,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       ggplot2::ggplot(word_data, ggplot2::aes(x = .data$word_count)) +
         ggplot2::geom_histogram(bins = 30, fill = "steelblue", alpha = 0.8) +
         ggplot2::labs(
-          title = "Word Count Distribution",
+          caption = private$demo_caption(), title = "Word Count Distribution",
           subtitle = "Distribution of message lengths across all participants",
           x = "Words per Message",
           y = "Count"
@@ -1394,7 +1309,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       if (length(filtered_log) == 0) {
         warning("No conversation data available for plotting")
         return(ggplot2::ggplot() +
-                 ggplot2::labs(title = "Participation by Agent",
+                 ggplot2::labs(caption = private$demo_caption(), title = "Participation by Agent",
                                subtitle = "No conversation data available") +
                  ggplot2::theme_void())
       }
@@ -1419,7 +1334,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       ggplot2::ggplot(participation, ggplot2::aes(x = stats::reorder(.data$agent_id, .data$total_messages))) +
         ggplot2::geom_bar(ggplot2::aes(y = .data$total_messages), stat = "identity", fill = "steelblue", alpha = 0.8) +
         ggplot2::labs(
-          title = "Participation by Agent",
+          caption = private$demo_caption(), title = "Participation by Agent",
           subtitle = "Total messages by participant",
           x = "Participant",
           y = "Total Messages"
@@ -1435,7 +1350,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       if (length(filtered_log) == 0) {
         warning("No conversation data available for plotting")
         return(ggplot2::ggplot() +
-                 ggplot2::labs(title = "Message Length Timeline",
+                 ggplot2::labs(caption = private$demo_caption(), title = "Message Length Timeline",
                                subtitle = "No conversation data available") +
                  ggplot2::theme_void())
       }
@@ -1458,7 +1373,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
         ggplot2::geom_line(ggplot2::aes(y = .data$word_count), alpha = 0.3, color = "gray") +
         ggplot2::geom_line(ggplot2::aes(y = .data$word_count_smooth), color = "blue", linewidth = 1.2) +
         ggplot2::labs(
-          title = "Message Length Timeline",
+          caption = private$demo_caption(), title = "Message Length Timeline",
           subtitle = "Evolution of message length throughout the conversation",
           x = "Message ID",
           y = "Words per Message"
@@ -1478,8 +1393,13 @@ FocusGroup <- R6::R6Class("FocusGroup",
         started = as.POSIXct(Sys.time(), tz = "UTC"),
         versions = .fg_versions(),
         message_mode = self$message_mode,
-        standing_rules = list(participant = .fg_standing_rules(FALSE),
-                              moderator = .fg_standing_rules(TRUE)),
+        template_set = self$template_set,
+        prompt_templates = self$prompt_templates,
+        context_limit = self$context_limit,
+        max_tokens = .fg_token_limits(self),
+        rendering_report = attr(self$agents, "rendering_report", exact = TRUE),
+        standing_rules = list(participant = self$prompt_templates$participant_rules,
+                              moderator = self$prompt_templates$moderator_rules),
         disclosure = getOption("focusgroup.disclosure", "transparent"),
         rng_kind = RNGkind(),
         final_summary = isTRUE(final_summary)
@@ -1580,10 +1500,13 @@ FocusGroup <- R6::R6Class("FocusGroup",
     # what it has already done, so that a resumed session neither repeats nor
     # skips a step.
 
-    run_session = function(num_rounds, verbose) {
-      private$session_begin(num_rounds, verbose)
-      private$session_continue(verbose)
-      private$session_finish(verbose)
+    begin_simulation = function(num_rounds, verbose, injections, probes, final_summary) {
+      private$check_unused()
+      .fg_check_flag(final_summary, "final_summary")
+      private$prepare_plan(.fg_injection_list(injections), .fg_probe_list(probes))
+      self$message_mode <- .fg_message_mode()
+      private$start_records(final_summary)
+      private$with_records(private$session_begin(num_rounds, verbose))
     },
 
     session_begin = function(num_rounds, verbose) {
@@ -1608,17 +1531,19 @@ FocusGroup <- R6::R6Class("FocusGroup",
 
       # Log a roster system message so all agents "see" who is present
       participant_ids <- setdiff(names(self$agents), self$moderator_id)
-      private$log_message("System", .fg_roster_text(participant_ids, self$moderator_id),
+      private$log_message("System", .fg_roster_text(participant_ids, self$moderator_id, self$prompt_templates),
                           round = 0L, is_moderator = FALSE, phase = "setup",
                           meta = list(metadata = list(roster = TRUE)))
       private$checkpoint("start", verbose)
       invisible(NULL)
     },
 
-    # Run stages until the session is done ("done") or pauses at the planned
-    # branch point ("paused").
-    session_continue = function(verbose) {
+    # A caller that schedules one turn at a time also gets control after
+    # a delivered line or an interim summary.
+    session_continue = function(verbose, one_turn = FALSE) {
       private$claim_handles()
+      messages <- length(self$conversation_log)
+      calls <- length(self$records$calls)
       repeat {
         stage <- private$state$stage
         if (identical(stage, "done")) return("done")
@@ -1627,12 +1552,14 @@ FocusGroup <- R6::R6Class("FocusGroup",
           moderator = private$step_moderator(verbose),
           after_item = private$step_after_item(verbose),
           turn = private$step_turn(verbose),
-          call_on = private$step_call_on(verbose),
+          call_on = private$step_call_on(verbose, one_turn),
           round_end = private$step_round_end(verbose, last = FALSE),
           round_end_last = private$step_round_end(verbose, last = TRUE),
           loop_end = private$step_loop_end(verbose),
           stop("Unknown session stage: ", stage, call. = FALSE))
         if (isTRUE(paused)) return("paused")
+        if (one_turn && (length(self$conversation_log) > messages ||
+                         length(self$records$calls) > calls)) return("turn")
       }
     },
 
@@ -1660,7 +1587,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       private$state$item <- as.integer(private$current_phase_index)
       current_phase_name <- current_phase_details$phase
       attr(self, "execution_phase") <- current_phase_name
-      # Determine the current question text appropriately per phase
       if (!is.null(current_phase_details$text) && nzchar(current_phase_details$text)) {
         self$current_question_text <- current_phase_details$text
       } else if (current_phase_name %in% .fg_question_phases) {
@@ -1723,35 +1649,12 @@ FocusGroup <- R6::R6Class("FocusGroup",
     moderator_line = function(current_phase_details) {
       moderator_agent <- self$agents[[self$moderator_id]]
       current_phase_name <- current_phase_details$phase
-      question_phases <- .fg_question_phases
       raw_log <- private$moderator_view()
-      moderator_log <- private$agent_view(raw_log)
+      moderator_log <- .fg_history_window(private$agent_view(raw_log), self$context_limit)
 
-      moderator_prompt_key <- paste0("moderator_", current_phase_name)
-      if (!moderator_prompt_key %in% names(self$prompt_templates)) {
-          # Fallback to a generic moderator prompt if phase-specific one is missing
-          warning(paste("Prompt template for phase '", current_phase_name, "' (key: '", moderator_prompt_key, "') not found. Using generic moderator prompt.", sep=""))
-          moderator_prompt_key <- "moderator_generic_utterance"
-      }
-      moderator_template <- self$prompt_templates[[moderator_prompt_key]]
+      keys <- .fg_moderator_keys(current_phase_details, self$prompt_templates, self$template_set)
+      moderator_template <- paste(unlist(self$prompt_templates[keys]), collapse = " ")
 
-      scripted_boundary_phase <- current_phase_name %in% c("opening", "closing") &&
-        !is.null(current_phase_details$text) &&
-        nzchar(current_phase_details$text)
-      if (scripted_boundary_phase) {
-        moderator_template <- paste(
-          "You are the MODERATOR of a focus group.",
-          "The focus group topic is: '{{topic}}'.",
-          "The purpose of the focus group is: '{{focus_group_purpose}}'.",
-          "Carry out only the following instruction for this moderator turn:",
-          current_phase_details$text,
-          "Do not repeat earlier opening or closing tasks, and do not advance to a later task unless this instruction calls for it.",
-          sep = "\n"
-        )
-      }
-
-      # Pre-fill moderator template placeholders to avoid unresolved tokens
-      # in outputs. Counts are taken over agent IDs and shown as handles.
       no_message <- list(speaker_id = "N/A", text = "N/A")
       last_raw <- if (length(raw_log) > 0) raw_log[[length(raw_log)]] else no_message
       last_msg <- if (length(moderator_log) > 0) moderator_log[[length(moderator_log)]] else no_message
@@ -1769,58 +1672,28 @@ FocusGroup <- R6::R6Class("FocusGroup",
         cands <- setdiff(participant_ids, c(last_raw$speaker_id))
         if (length(cands) == 0) (participant_ids %||% character(1))[1] else cands[1]
       }
-      moderator_template_filled <- replace_placeholders_known(
-        moderator_template,
-        list(
-          topic = self$topic %||% "",
+      values <- list(
           focus_group_purpose = self$purpose %||% "",
           last_speaker_id = last_msg$speaker_id %||% "",
           last_utterance_text = last_msg$text %||% "",
           other_participant_id_placeholder = private$handle_of(other_id %||% ""),
           dominant_speaker_id_placeholder = private$handle_of(dominant_id %||% ""),
           quiet_speaker_id_placeholder = private$handle_of(quiet_id %||% ""),
-          next_focus_group_question = self$current_question_text %||% ""
-        )
-      )
+          next_focus_group_question = self$current_question_text %||% "")
 
-      if (!scripted_boundary_phase &&
-          !current_phase_name %in% question_phases &&
-          !is.null(current_phase_details$text) &&
-          nzchar(current_phase_details$text)) {
-        moderator_template_filled <- paste(
-          moderator_template_filled,
-          "\n\nScript for this moderator turn:\n",
-          current_phase_details$text
-        )
-      }
-
-      # Force-inject the scripted question into moderator prompt only for question-type phases
-      if (current_phase_name %in% question_phases && !is.null(self$current_question_text) && nzchar(self$current_question_text)) {
-        moderator_template_filled <- paste(
-          moderator_template_filled,
-          "\n\nQuestion to pose to participants:\n", self$current_question_text
-        )
-      }
-
-      # Determine max tokens for this specific moderator action
-      mod_tokens <- self$max_tokens_moderator
-      if (current_phase_name == "opening") mod_tokens <- 300
-      if (current_phase_name == "closing") mod_tokens <- 250
-      if (current_phase_name == "summarizing") mod_tokens <- 200
-
-      # Construct conversation history for the moderator
       history_for_moderator <- make_prompt_history(
         moderator_log,
         include_summary = self$current_conversation_summary,
-        max_tokens_history = .fg_prompt_window_tokens
+        max_tokens_history = self$context_limit, templates = self$prompt_templates
       )
 
       .fg_with_group_usage(self, moderator_agent$generate_utterance(
         topic = self$topic,
         conversation_history_string = history_for_moderator,
-        utterance_prompt_template = moderator_template_filled,
-        max_tokens_utterance = mod_tokens,
-        current_moderator_question = self$current_question_text, # This is the question *being asked* or *related to*
+        utterance_prompt_template = moderator_template,
+        template_values = values,
+        max_tokens_utterance = self$max_tokens_moderator,
+        current_moderator_question = self$current_question_text,
         conversation_summary_so_far = self$current_conversation_summary,
         current_phase = current_phase_name,
         conversation_log = moderator_log,
@@ -1869,7 +1742,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
         if (verbose) cat(paste("Addressed by the moderator:", agent$id, "\n"))
         pick <- private$record_forced_routing(agent$id, "addressed",
                                               addressed$message_id)
-        private$participant_turn(agent, pick, cue = .fg_addressed_cue,
+        private$participant_turn(agent, pick, cue = self$prompt_templates$addressed_cue,
                                  metadata = list(addressed = TRUE), verbose = verbose)
       } else {
         next_participant <- self$turn_taking_flow$select_next_speaker(self) # Flow should select a PARTICIPANT
@@ -1911,11 +1784,11 @@ FocusGroup <- R6::R6Class("FocusGroup",
     participant_turn = function(agent, pick, cue = NULL, metadata = list(),
                                 verbose = FALSE) {
       current_phase_name <- private$state$details$phase
-      view <- private$agent_view()
+      view <- .fg_history_window(private$agent_view(), self$context_limit)
       history_for_participant <- make_prompt_history(
         view,
         include_summary = self$current_conversation_summary,
-        max_tokens_history = .fg_prompt_window_tokens
+        max_tokens_history = self$context_limit, templates = self$prompt_templates
       )
       template <- .fg_pick_template(self$prompt_templates, "utterance")
       if (!is.null(cue)) template <- paste(template, cue, sep = "\n")
@@ -1924,8 +1797,8 @@ FocusGroup <- R6::R6Class("FocusGroup",
         topic = self$topic,
         conversation_history_string = history_for_participant,
         utterance_prompt_template = template,
-        max_tokens_utterance = max(self$max_tokens_utterance, 220L),
-        current_moderator_question = self$current_question_text, # The question they are responding to
+        max_tokens_utterance = self$max_tokens_utterance,
+        current_moderator_question = self$current_question_text,
         conversation_summary_so_far = self$current_conversation_summary,
         current_phase = current_phase_name,
         conversation_log = view,
@@ -1985,7 +1858,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
     # that participant's turn, which the flow does not choose and no desire
     # score precedes. The line is logged once even when the session pauses
     # at the turn's checkpoint, which comes after it.
-    step_call_on = function(verbose) {
+    step_call_on = function(verbose, one_turn) {
       co <- private$state$call_on
       if (co$position > length(co$queue)) {
         private$state$call_on <- NULL
@@ -2006,6 +1879,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
         co$line_logged <- TRUE
         private$state$call_on <- co
         if (verbose) cat(paste0(self$moderator_id, " (Moderator): ", text, "\n"))
+        if (one_turn) return(FALSE)
       }
       turns <- private$participant_turns
       if (private$checkpoint(paste0("before_turn:", turns + 1L), verbose)) {
@@ -2014,7 +1888,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       # A participant's injected message took this turn; the queue has moved on.
       if (private$participant_turns != turns) return(FALSE)
       pick <- private$record_forced_routing(id, "called_on", co$line_message_id)
-      private$participant_turn(self$agents[[id]], pick, cue = .fg_called_on_cue,
+      private$participant_turn(self$agents[[id]], pick, cue = self$prompt_templates$called_on_cue,
                                metadata = list(called_on = TRUE), verbose = verbose)
       co$position <- co$position + 1L
       co$line_logged <- FALSE
@@ -2049,35 +1923,16 @@ FocusGroup <- R6::R6Class("FocusGroup",
       FALSE
     },
 
-    # Threshold-based interim summarization. The summary stands in for the
-    # messages the prompt window no longer shows, so it covers exactly those;
-    # while the window still holds the whole discussion there is nothing to
-    # summarize.
+    # Summarize only the discussion that falls outside the prompt window.
     maybe_interim_summary = function(verbose) {
       round_counter <- private$current_round
-      summarize_trigger_tokens <- 48000L
-      summarize_trigger_count <- 200L
-      summarize_cooldown_rounds <- 10L
-      needs_summary <- FALSE
-      if ((round_counter - private$last_summary_round) >= summarize_cooldown_rounds) {
-        recent_hist <- make_prompt_history(
-          self$conversation_log,
-          include_summary = NULL,
-          max_tokens_history = .fg_prompt_window_tokens
-        )
-        recent_tokens <- estimate_tokens(recent_hist)
-        needs_summary <- recent_tokens >= summarize_trigger_tokens ||
-          length(self$conversation_log) > summarize_trigger_count
-      }
-      dropped_transcript <- if (needs_summary) {
-        private$get_dropped_transcript_for_summary(.fg_prompt_window_tokens)
-      } else ""
+      if (round_counter - private$last_summary_round < .fg_summary_cooldown) return(invisible(NULL))
+      dropped_transcript <- private$get_dropped_transcript_for_summary(self$context_limit)
       if (nzchar(dropped_transcript)) {
         if (verbose) cat("\n--- Generating interim summary for context management ---\n")
         attr(self, "execution_phase") <- "interim_summary"
         interim_summary_text <- self$summarize(
-          config = .fg_with_params(self$admin_config,
-                                   .fg_call_params(self, "summary")),
+          config = self$admin_config,
           summary_level = 3,
           max_tokens = self$max_tokens_interim_summary,
           internal_call = TRUE,
@@ -2091,10 +1946,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       invisible(NULL)
     },
 
-    # Final summary of the entire discussion. The transcript is complete at
-    # this point; a summary failure is reported, never allowed to destroy
-    # the finished run. A session run with `final_summary = FALSE` makes no
-    # summary call.
+    # A failed final summary leaves the completed transcript available.
     session_finish = function(verbose) {
       if (isFALSE(self$records$info$final_summary)) {
         self$final_summary <- NULL
@@ -2102,12 +1954,12 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }
       if (verbose) cat("\n--- Generating final summary of the entire discussion ---\n")
       final_summary <- tryCatch(
-        self$summarize(config = .fg_with_params(self$admin_config,
-                                                .fg_call_params(self, "summary")),
+        self$summarize(config = self$admin_config,
                        summary_level = 1, max_tokens = self$max_tokens_summary,
                        internal_call = FALSE,
                        .runner = self$agents[[self$moderator_id]]$.runner),
         error = function(e) {
+          if (inherits(e, "focusgroup_call_limit")) stop(e)
           warning("The final summary call failed (",
                   conditionMessage(e),
                   "); the completed transcript is returned without it.",
@@ -2137,10 +1989,9 @@ FocusGroup <- R6::R6Class("FocusGroup",
       identical(private$plan$pause_at, event)
     },
 
-    # Check and store the plan of injections and probes for this session.
-    # Points must lie within the guide: an item number no larger than the
-    # number of items, a turn no later than the last turn the guide allows,
-    # counting a turn for every participant at every call-on point.
+    # An intervention must fit within the guide. The turn limit includes one
+    # possible reply per participant at each point where the moderator calls
+    # on silent participants.
     prepare_plan = function(injections = list(), probes = list(), pause_at = NULL) {
       n_items <- length(self$question_script)
       if (!n_items) n_items <- 1L
@@ -2305,16 +2156,14 @@ FocusGroup <- R6::R6Class("FocusGroup",
     # named in one warning.
     run_probe = function(probe, event, verbose) {
       targets <- probe$participants %||% setdiff(names(self$agents), self$moderator_id)
-      template <- self$prompt_templates$participant_probe_instruction %||%
-        get_default_prompt_templates()$participant_probe_instruction
-      reask <- self$prompt_templates$participant_probe_reask %||%
-        get_default_prompt_templates()$participant_probe_reask
+      template <- self$prompt_templates$participant_probe_instruction
+      reask <- self$prompt_templates$participant_probe_reask
       log <- self$conversation_log
       after <- if (length(log)) as.integer(log[[length(log)]]$message_id) else NA_integer_
       phase <- private$state$details$phase %||% "setup"
       previous_phase <- attr(self, "execution_phase")
       attr(self, "execution_phase") <- "probe"
-      view <- private$agent_view(log)
+      view <- .fg_history_window(private$agent_view(log), self$context_limit)
       unread <- character()
       for (id in targets) {
         out <- .fg_with_group_usage(self, self$agents[[id]]$answer_probe(
@@ -2322,7 +2171,14 @@ FocusGroup <- R6::R6Class("FocusGroup",
           template = template, max_tokens = self$max_tokens_probe,
           conversation_summary = self$current_conversation_summary,
           call_params = .fg_call_params(self, "probe"),
-          scale = probe$scale, reask_template = reask))
+          scale = probe$scale, reask_template = reask,
+          language = probe$language %||% "en"))
+        if (length(out$checks)) {
+          self$records$info$checks <- c(self$records$info$checks,
+            list(list(probe = probe$label, point = .fg_event_label(event),
+                      agent_id = id, call_id = out$call_id, status = "not applied",
+                      detail = out$checks)))
+        }
         if (is.na(out$answer)) {
           warning(sprintf("Probe '%s' at %s returned no answer from %s; it is recorded as NA.",
                           probe$label, .fg_event_label(event), id), call. = FALSE)
@@ -2355,7 +2211,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
     # ones planned, and the session run to its end. Every arm starts from the
     # random-number state at the branch point.
     branch_out = function(arms, probes, branch_event, verbose) {
-      # Every arm starts from the random-number state at the branch point.
       if (!exists(".Random.seed", envir = globalenv(), inherits = FALSE)) stats::runif(1)
       rng_state <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
       snapshot <- .fg_clone_session(self)
@@ -2364,22 +2219,9 @@ FocusGroup <- R6::R6Class("FocusGroup",
         assign(".Random.seed", rng_state, envir = globalenv())
         branch <- .fg_clone_session(snapshot)
         bp <- branch$.__enclos_env__$private
-        bp$arm <- name
-        injections <- lapply(arms[[name]], function(inj) {
-          inj$label <- inj$label %||% name
-          inj
-        })
-        at_branch <- vapply(injections, function(inj) {
-          identical(.fg_point_event(inj$at), branch_event)
-        }, logical(1))
-        bp$prepare_plan(injections[!at_branch], .fg_probe_list(probes))
-        bp$fired <- private$fired
-        if (verbose) cat("
-=== Arm: ", name, " ===
-", sep = "")
         done <- tryCatch({
+          bp$begin_branch(name, arms[[name]], probes, branch_event, verbose)
           bp$with_records({
-            for (inj in injections[at_branch]) bp$apply_injection(bp$plan_entry(inj), verbose)
             bp$session_continue(verbose)
             bp$session_finish(verbose)
           })
@@ -2395,6 +2237,22 @@ FocusGroup <- R6::R6Class("FocusGroup",
         out[[name]] <- branch
       }
       list(prefix = self, arms = out)
+    },
+
+    begin_branch = function(name, injections, probes, branch_event, verbose) {
+      private$arm <- name
+      injections <- lapply(injections, function(inj) {
+        inj$label <- inj$label %||% name
+        inj
+      })
+      at_branch <- vapply(injections, function(inj) {
+        identical(.fg_point_event(inj$at), branch_event)
+      }, logical(1))
+      private$prepare_plan(injections[!at_branch], .fg_probe_list(probes))
+      if (verbose) cat("\n=== Arm: ", name, " ===\n", sep = "")
+      private$with_records({
+        for (inj in injections[at_branch]) private$apply_injection(private$plan_entry(inj), verbose)
+      })
     },
 
     # ---- Continuing a recorded session ----------------------------------------
@@ -2501,6 +2359,13 @@ FocusGroup <- R6::R6Class("FocusGroup",
       self$conversation_log <- prefix
       self$records$routing <- routing
       self$records$probes <- probes
+      self$records$info$checks <- Filter(function(check) {
+        any(vapply(probes, function(p) {
+          if (!is.null(check$call_id)) return(identical(check$call_id, p$call_id))
+          identical(check$probe, p$probe) && identical(check$point, p$point) &&
+            identical(check$agent_id, p$agent_id)
+        }, logical(1)))
+      }, record$info$checks)
       self$records$injections <- injections
       self$records$calls <- calls
       count <- function(name) {
@@ -2697,7 +2562,7 @@ FocusGroup <- R6::R6Class("FocusGroup",
       if (!length(handles) || !length(log)) return(log)
       participant_ids <- setdiff(names(self$agents), self$moderator_id)
       roster <- .fg_roster_text(vapply(participant_ids, private$handle_of, character(1)),
-                                private$handle_of(self$moderator_id))
+                                private$handle_of(self$moderator_id), self$prompt_templates)
       lapply(log, function(m) {
         id <- m$speaker_id
         if (is.character(id) && length(id) == 1L && !is.na(id) && id %in% names(handles)) {
@@ -2708,13 +2573,12 @@ FocusGroup <- R6::R6Class("FocusGroup",
       })
     },
 
-    # Give every agent its handle in this session. An agent object can belong
-    # to more than one session, each with its own handles, so the session
-    # sets them again whenever it runs.
-    claim_handles = function() {
+    # Apply the session's handles and wording to its own roster.
+    claim_handles = function(render = TRUE) {
       for (id in names(self$agents)) {
         agent <- self$agents[[id]]
         if ("handle" %in% names(agent)) agent$handle <- unname(self$handles[[id]])
+        if (render && "prompt_templates" %in% names(agent)) agent$prompt_templates <- self$prompt_templates
       }
       invisible(NULL)
     },
@@ -2736,6 +2600,9 @@ FocusGroup <- R6::R6Class("FocusGroup",
       }, integer(1))
       if (length(ids) && any(!is.na(ids))) max(ids, na.rm = TRUE) else 0L
     },
+    demo_caption = function() {
+      if (identical(self$records$info$extra$run_mode, "demo")) "DEMO RESULT"
+    },
     # Guard for the plot_* methods: ggplot2 is a Suggests, not an Import.
     require_ggplot2 = function() {
       if (!requireNamespace("ggplot2", quietly = TRUE)) {
@@ -2745,7 +2612,6 @@ FocusGroup <- R6::R6Class("FocusGroup",
       invisible(TRUE)
     },
 
-    # Helper to get the next phase/question from the script
     get_next_phase_or_question = function() {
       if (is.null(self$question_script) || length(self$question_script) == 0) {
         # If no script, run a single "generic_discussion" phase then end.
@@ -2763,10 +2629,8 @@ FocusGroup <- R6::R6Class("FocusGroup",
       return(self$question_script[[private$current_phase_index]])
     },
 
-    # Log a message. Its id follows the largest id in the log, so that a log
-    # whose ids are not consecutive, as an imported one may be, never gets a
-    # duplicate. After a moderator line the turn-taking flow is told, so that
-    # the participant who spoke before it is no longer the previous speaker.
+    # Add one to the largest message ID because imported IDs can have gaps.
+    # A moderator turn clears the flow's last-speaker state.
     log_message = function(speaker_id, text, round, is_moderator = NULL,
                            phase = "unknown", meta = list()) {
       if (is.null(is_moderator)) {
@@ -2950,4 +2814,99 @@ print.FocusGroup <- function(x, ...) {
         "\n", sep = "")
   }
   invisible(x)
+}
+
+# The turn runner uses the same setup and call records as a synchronous
+# run. Each visit returns one session snapshot. A branch starts at the
+# recorded cut with the same random stream as the other branches.
+.fg_turn_run <- function(setup, arms = NULL, branch_event = NULL,
+                         options = list(focusgroup.message_mode = setup$message_mode)) {
+  force(options)
+  force(arms)
+  force(branch_event)
+  initial <- get(".Random.seed", globalenv())
+  rng <- initial
+  index <- 0L
+  fg <- step <- NULL
+  advance <- function(stop = FALSE) {
+    withr::local_options(options)
+    withr::local_preserve_seed()
+    starting <- is.null(fg)
+    if (stop && starting && index > 0L) return(list(done = TRUE))
+    if (starting) {
+      index <<- index + 1L
+      rng <<- initial
+      fg <<- if (length(arms)) .fg_clone_session(setup$fg) else setup$fg
+    }
+    assign(".Random.seed", rng, globalenv())
+    name <- names(arms)[index]
+    complete <- FALSE
+    failure <- tryCatch({
+      if (starting) {
+        if (length(arms)) {
+          step <<- fg$turn_step(setup$probes, setup$final_summary, name, arms[[index]], branch_event)
+        } else {
+          step <<- fg$turn_step(setup$probes, setup$final_summary)
+        }
+      } else if (!stop) complete <- step()
+      if (stop) simpleError("Stopped by the user.")
+    }, error = identity)
+    rng <<- get(".Random.seed", globalenv())
+    status <- list(complete = complete, failure = NULL)
+    if (!is.null(failure)) {
+      status$failure <- list(phase = attr(fg, "execution_phase") %||% "setup",
+                             message = conditionMessage(failure))
+    }
+    attr(fg, "session_status") <- status
+    meta <- setup$run_meta
+    if (length(arms)) {
+      meta$branch <- c(list(arm = name, role = "arm"), fg$records$info$branch)
+    }
+    result <- .fg_focus_group_result(fg, setup$flow, setup$message_mode,
+      setup$n_participants, setup$estimated_calls, meta)
+    if (complete) fg <<- NULL
+    list(result = result, error = failure,
+         done = !is.null(failure) || (complete && index >= length(arms)))
+  }
+  # The arms estimate already includes every group. A single-session
+  # estimate is multiplied by the group count in .fg_turn_groups().
+  list(advance = advance, estimated_calls = setup$estimated_calls, fg = setup$fg,
+       arms = arms, n_arms = length(arms), turns = setup$turns)
+}
+
+# Draw group seeds independently of the turns inside each group. Prepare
+# only the first group for the preview, and the rest as they are reached.
+.fg_turn_groups <- function(one_group, n_groups, seed) {
+  n_groups <- .fg_positive_whole(n_groups, "n_groups")
+  .fg_check_seed(seed)
+  withr::local_preserve_seed()
+  set.seed(seed)
+  rng <- get(".Random.seed", globalenv())
+  group <- one_group(seed)
+  calls <- group$estimated_calls
+  if (!group$n_arms) calls <- .fg_validate_estimate(as.double(calls) * n_groups)
+  index <- 1L
+  finished <- FALSE
+  advance <- function(stop = FALSE) {
+    if (finished) {
+      if (stop) return(list(done = TRUE))
+      withr::local_preserve_seed()
+      assign(".Random.seed", rng, globalenv())
+      group_seed <- sample.int(.Machine$integer.max, 1L)
+      rng <<- get(".Random.seed", globalenv())
+      group <<- one_group(group_seed)
+      index <<- index + 1L
+    }
+    out <- group$advance(stop)
+    if (is.null(out$result)) return(out)
+    if (n_groups > 1L) {
+      out$result$metadata$group_id <- index
+      out$result$focus_group$records$info$group_id <- index
+    }
+    finished <<- out$done
+    out$done <- !is.null(out$error) || (finished && index == n_groups)
+    out
+  }
+  list(advance = advance, estimated_calls = calls, fg = group$fg,
+       n_groups = n_groups, arms = group$arms, n_arms = group$n_arms, turns = group$turns)
 }

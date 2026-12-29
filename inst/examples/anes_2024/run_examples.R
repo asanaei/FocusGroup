@@ -1,54 +1,22 @@
-# Example: run focus groups from the bundled ANES-derived personas.
-#
-# This uses `anes_2024_personas`, shipped with FocusGroup (100 real ANES 2024
-# respondents, diversity-sampled, demographics coarsened, attitudes intact). No
-# external file is needed, and no ANES variable codes are hard-coded: the persona
-# fields and their question wording travel with the data. To run against a raw
-# survey file instead, see create_agents_from_survey().
-
+# Compare a draw from the bundled records with a draw restricted to
+# respondents who follow politics closely. Both draws run offline.
 library(FocusGroup)
-
-cfg <- LLMR::llm_config("openai", "gpt-4o-mini")   # any LLMR provider works
-
-# --- Focus group 1: a cross-section of the personas -------------------------
-agents1 <- create_agents_from_data(
-  anes_2024_personas,
-  n_participants = 6,
-  config = cfg
+cfg <- LLMR::llm_config("openai", "gpt-5.4-nano")
+people <- FocusGroup::anes_2024_personas
+set.seed(110)
+all_rows <- create_agents_from_data(people, 6, cfg)
+attentive <- create_agents_from_data(
+  people, 6, cfg,
+  rows = function(df) df[["attention to politics"]] %in% c("Always", "Most of the time")
 )
-agents1 <- stats::setNames(agents1, vapply(agents1, function(a) a$id, ""))
-flow1 <- create_conversation_flow("desire_based", agents1, "MOD")
+for (roster in list(all_rows, attentive)) {
+  rows <- attr(roster, "source_rows")
+  print(people[rows, c("demo_attention_to_politics", "att_id_party_identification")])
+}
 
-fg1 <- FocusGroup$new(
-  topic = "What the country should prioritize over the next year",
-  purpose = "Surface the range of priorities and where people agree or differ",
-  agents = agents1,
-  moderator_id = "MOD",
-  turn_taking_flow = flow1,
-  admin_config = cfg
-)
-fg1$run_simulation(verbose = TRUE)
-res1 <- list(transcript = do.call(rbind, lapply(fg1$conversation_log, as.data.frame)),
-             summary = fg1$summarize(config = cfg, summary_level = 1))
-
-# --- Focus group 2: restrict the pool with the `rows` argument --------------
-# e.g. only respondents who pay close attention to politics.
-agents2 <- create_agents_from_data(
-  anes_2024_personas,
-  n_participants = 6,
-  rows = function(df) df[["attention to politics"]] %in% c("Always", "Most of the time"),
-  config = cfg
-)
-agents2 <- stats::setNames(agents2, vapply(agents2, function(a) a$id, ""))
-flow2 <- create_conversation_flow("desire_based", agents2, "MOD")
-fg2 <- FocusGroup$new(
-  topic = "Trust in government and institutions",
-  purpose = "Explore how engaged citizens talk about institutional trust",
-  agents = agents2,
-  moderator_id = "MOD",
-  turn_taking_flow = flow2,
-  admin_config = cfg
-)
-fg2$run_simulation(verbose = TRUE)
-res2 <- list(transcript = do.call(rbind, lapply(fg2$conversation_log, as.data.frame)),
-             summary = fg2$summarize(config = cfg, summary_level = 1))
+# Call discuss(attentive) to send the selected profiles to the provider.
+discuss <- function(roster) {
+  run_focus_group("Trust in government", agents = roster, flow = "round_robin",
+                  guide = list(Engagement = "What shapes your trust in government?"),
+                  moderator_verbatim = TRUE, seed = 110)
+}

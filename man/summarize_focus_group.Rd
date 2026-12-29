@@ -18,7 +18,9 @@ summarize_focus_group(
   reasoning_effort = NULL,
   templates = NULL,
   verbose = FALSE,
-  .runner = NULL
+  .runner = NULL,
+  context_limit = 64000L,
+  language = "en"
 )
 }
 \arguments{
@@ -46,10 +48,9 @@ a separate, labeled block.}
 
 \item{confirm}{Logical. Permit a run whose estimate exceeds \code{max_calls}.}
 
-\item{max_tokens}{Optional token limit for each reply. By default, the
-configuration's own limit, or else 1000, 2000, or 3000 tokens for the
-longest length asked for, with 120 more per message under \code{by = "turn"}
-and 300 more per stage under \code{by = "trajectory"}.}
+\item{max_tokens}{Optional token limit for each reply. A limit in the
+configuration takes precedence. An empty or cut-off reply gets one
+retry at twice the limit if a limit was set. Otherwise the call fails.}
 
 \item{reasoning_effort}{Optional reasoning effort for every summary call,
 one string, written over the configuration's setting.}
@@ -62,17 +63,24 @@ of the same name: \code{summary_participant}, \code{summary_item},
 \verb{\\\{\\\{transcript\\\}\\\}} and \verb{\\\{\\\{format\\\}\\\}}, and \code{summary_reask} must
 contain \verb{\\\{\\\{failures\\\}\\\}}; a placeholder without a value is an error.}
 
-\item{verbose}{Logical. Print one line per call.}
+\item{verbose}{Logical. Print progress for each unit sent to the model.}
 
 \item{.runner}{Optional function used instead of live model calls. It
 receives a data frame with \code{config} and \code{messages} list-columns and
 returns the rows with at least \code{response_text}.}
+
+\item{context_limit}{Estimated tokens allowed per unit. The estimate
+counts four bytes per token and rounds up.}
+
+\item{language}{Language of the claims. For languages other than English
+the checks for group wording, silence, and omitted negation are marked
+"not applied". The same applies to text in a non-Latin script.}
 }
 \value{
 A \code{focus_group_summary}, a list with:
 \describe{
 \item{summaries}{One row per unit and length: \code{segment} (\code{"session"},
-or \code{"prefix"} and the arm names), \code{unit}, \code{level}, \code{text} (rendered
+or \code{"prefix"} and the arm names), \code{by}, \code{unit}, \code{level}, \code{text} (rendered
 from the claims kept; \code{NA} when there is none), \code{n_claims}, \code{words},
 \code{budget}, \code{n_turns}, \code{speaker_id} (the user ID, for participant and
 turn units), and \code{note}.}
@@ -85,7 +93,7 @@ saw them), \code{speaker_ids}, \code{evidence}, \code{context}, \code{probe_evid
 and \code{start} and \code{end}, character positions in the message text, with
 \code{spans} giving each part of a quote joined by "...".}
 \item{checks}{Every check run, one row per check, claim, and attempt,
-with \code{passed} and, on failure, \code{detail}.}
+with \code{passed} (\code{NA} if the check did not run) and \code{detail}.}
 \item{rejected}{Claims dropped under \code{on_fail = "drop"}, with the
 reasons.}
 \item{calls}{One row per model call, in the format of the \code{calls}
@@ -94,8 +102,9 @@ component of \code{\link[=run_focus_group]{run_focus_group()}}, with \code{segme
 model saw.}
 \item{metadata}{\code{by}, \code{compression}, \code{include_probes}, \code{on_fail},
 \code{provider}, \code{model}, \code{settings}, \code{max_tokens}, \code{reasoning_effort},
-\code{structured_output}, \code{templates}, \code{handles} (user ID, handle, and the
-label sent to the model), \code{segments}, \code{source_hash}, \code{units},
+\code{structured_output}, \code{templates}, \code{template_set}, \code{report_template},
+\code{context_limit}, \code{language}, \code{handles} (user ID, handle, and the
+label sent to the model), \code{segments}, \code{units},
 \code{estimated_calls}, \code{max_calls}, \code{budgets}, \code{usage}, \code{versions},
 \code{created}, \code{complete}, and \code{failure}.}
 }
@@ -103,91 +112,98 @@ label sent to the model), \code{segments}, \code{source_hash}, \code{units},
 \code{component} argument.
 }
 \description{
-Summarizes a finished or imported discussion with a model, in one of six
-units and at one or more lengths. The model is asked for claims as JSON:
-each claim states one point, its status, the messages that support it, and
-any words quoted from them. Every claim is checked against the transcript
-before it is used, and the prose of the summary is rendered from the claims
-that pass. No message is added to the session and no agent sees the
-summary.
+Summarizes a finished or imported discussion with a model, using one of
+six units and one or more lengths. The model is asked for claims as JSON.
+Each claim states one point, its status, the messages that support it,
+and any words quoted from them. The function checks every claim against
+the transcript and writes the summary from those that pass. It adds no
+message to the session, and no agent sees the summary.
 }
 \section{Units}{
 
 \describe{
-\item{\code{"participant"}}{One call per participant: positions and reasons,
-changes of position, reactions to others, and guide items not
-addressed. A participant with no turns gets a row with \code{n_turns = 0}
-and no call.}
+\item{\code{"participant"}}{One call per participant. It covers positions
+and reasons, changes of position, reactions to others, and guide
+items not addressed. A participant with no turns gets a row with
+\code{n_turns = 0} and no call.}
 \item{\code{"item"}}{One call per guide item with participant turns, sending
-only that item's messages: positions and their holders, agreement and
-disagreement. Who spoke, and how often, is counted in code and given to
-the model.}
-\item{\code{"disagreements"}}{One call per session: one entry per
-disagreement or position held by one participant alone, with its
-holders, its messages, and how it ended (a concession, the moderator
-moving on, or unresolved).}
-\item{\code{"trajectory"}}{One call per session. The stages are fixed by the
-package: thirds of the participant turns at \code{"headline"}, one stage
-per guide item at \code{"brief"} and \code{"detailed"}.}
-\item{\code{"turn"}}{One call per guide item (an item without participant
-turns joins the next one): a gist of every message, with an act code at
-\code{"detailed"}.}
-\item{\code{"session"}}{One call per session for the whole group.}
+only that item's messages. It covers positions and their holders,
+agreement and disagreement. The function counts who spoke and how
+often, and gives the counts to the model.}
+\item{\code{"disagreements"}}{One call per session with participant turns.
+Each disagreement or position held by one participant alone has an
+entry with its holders,
+its messages, and how it ended (a concession, the moderator moving on,
+or unresolved).}
+\item{\code{"trajectory"}}{One call per session with participant turns.
+The function divides the participant turns into up to three stages
+for \code{"headline"}. It uses one stage per item with participant turns
+for \code{"brief"} and \code{"detailed"}.}
+\item{\code{"turn"}}{One call per item with participant turns. Other
+messages join the next such item or the last one at the end.
+A segment with only moderator lines gets one call. Each message
+gets a gist and, at \code{"detailed"}, an act code.}
+\item{\code{"session"}}{One call for the whole group when the session has
+participant turns.}
 }
-For a \code{focus_group_arms} object the shared prefix is summarized once and
-each arm from the branch point on; an arm's call sees only the messages
-after the branch.
+For a \code{focus_group_arms} object, the shared prefix is summarized once and
+each arm from the branch point on. An arm's call sees only the messages
+after the branch. With several groups, segment names begin with the group
+number and a period. The tables also give \code{group_id}.
 }
 
 \section{Lengths}{
 
 \code{compression} names the lengths: \code{"headline"} (one sentence per unit, 20
 words per turn), \code{"brief"} (a paragraph of about 100 to 120 words; 40 words
-per turn), and \code{"detailed"} (longer, with quotes). All the lengths asked for
-come back in one call per unit, as lists of claims drawn from one set, so
-they agree with each other. The word budgets are recorded beside each
-summary; they are not enforced.
+per turn), and \code{"detailed"} (longer, with quotes). Each reply draws all
+requested lengths from a shared set of claims. Word counts are targets.
+The function records the budget beside each summary.
 }
 
 \section{What the model sees}{
 
-The transcript, with each message's id and its speaker's handle, the label
-the agents saw. No user ID labels a speaker: a speaker whose handle is its
-user ID (an imported transcript, \code{handles = "ids"}, or a session made
-before handles existed) is shown as \code{P1}, \code{P2}, ... in roster order, unless
-that ID already has this form or another voice uses it, and the moderator
-as \code{Moderator}. The messages themselves are sent as recorded: the speakers
-wrote them under the handles they saw, and a name in them ("Ana, why
-evenings?", "Will the library stay open in May?") is left as written.
-Personas are never sent, nor is the System roster row.
-Injected messages are marked as injected, and those shown to participants
-only are marked as such. Private probe answers are sent only with
+The model sees each message with its ID and a speaker label. The function
+keeps any handle that differs from the speaker's ID. It also keeps a
+participant's ID if it has the form \code{P} followed by digits and the
+participant has no separate handle. It labels a moderator with no
+separate handle \code{Moderator}. It assigns the remaining participants \code{P1},
+\code{P2}, and so on in roster order, skipping labels in use by other speakers,
+including senders of injected messages. The function stops if two speakers
+would keep the same label. Messages are sent as recorded.
+Speakers wrote them under the handles they saw, and names in them
+("Ana, why evenings?", "Will the library stay open in May?") are left as
+written. Personas and the System roster row are never sent. Injected
+messages are marked as injected, and those shown to participants only are
+marked as such. Private probe answers are sent only with
 \code{include_probes = TRUE}, as a separate block with ids \code{Q1}, \code{Q2}, ...
 }
 
 \section{Checks}{
 
-Each reply is checked in code, with no model involved. The JSON must parse
-(the reply is the first complete JSON object with a \code{claims} field, in a
-code block or in the text; only the final answer counts, so reasoning a
-model writes into its reply is ignored) and the reply must not have been
-cut off at the token limit. Every message a claim cites must exist, lie
-within the unit, and not be the System row. The messages given as evidence
-must be by the speakers the claim names, and a claim other than
-\code{"not_stated"} must cite at least one message by each speaker it names.
+The function checks each reply without using a model. The JSON must parse.
+The function uses the first complete JSON object with a \code{claims} field
+in a code block or in the text. It uses only the final answer and ignores
+reasoning in the reply. The reply must not be cut off at the token limit.
+A claim must cite existing messages from its unit and skip the System row.
+A trajectory claim can cite context or the earlier part of a change from
+outside its stage. Evidence must come from the speakers the claim names.
+A claim other than \code{"not_stated"} needs evidence from each speaker it names.
+With \code{include_probes = TRUE}, a private answer can supply evidence.
+Check whether the interpretation fits the cited words.
 
-A quote must appear in the text of the cited message,
-ignoring only differences of case, whitespace, and quotation marks (and,
-for Persian, the zero-width non-joiner and the Arabic forms of yeh and
-kaf). It must have at least 3 words and start and end on word boundaries,
-an apostrophe or hyphen between letters counting as part of a word. The
-parts of a quote joined by \code{"..."} must appear in order in the same
-message, each with at least 2 words, and the words left out between them
-may not include a negation such as "not" or "n't". Words a claim puts in
-double quotation marks in its text must likewise appear in a message it
-cites as evidence.
+A quote must appear in a cited message or an included probe answer, ignoring
+differences of case, whitespace, and quotation marks (and, for Persian,
+the zero-width non-joiner and the Arabic forms of yeh and kaf). It must
+have at least 3 words and start and end on word boundaries. An apostrophe
+or hyphen between letters counts as part of a word. The parts of a quote
+joined by \code{"..."} must appear in order in the same source, each with at
+least 2 words. For English text in Latin script, the function rejects a
+quote that leaves out a negation such as "not" or "n't". Words a claim
+puts in double quotation marks must appear in a source it cites as evidence.
 
-A claim of change must cite two messages of one speaker, earlier first.
+A claim of change must cite at least two messages from one speaker in
+chronological order.
 Every handle of the form \code{P} and a number in a claim must be on the
 roster; a participant the text names must be among the claim's speakers
 or the speaker of a message it cites as context; any speaker the text
@@ -200,54 +216,48 @@ message fails; a claim that is not
 \code{"not_stated"} may not name a participant with no message in the unit; a
 claim that a participant said nothing fails when that participant spoke;
 and a user ID or name the model was not shown, as a speaker's label or in
-the text of a message, may not appear. A claim that
-speaks for the whole group ("everyone", "all of them", "no one",
-"consensus", "unanimous", "the whole group", and similar wording) must cite
-a message from every participant who spoke on each item it cites. Unless
+the text of a message, may not appear. A claim that speaks for the whole
+group ("everyone", "all of them", "no one", "consensus", "unanimous",
+"the whole group", and similar wording) must cite a message from every
+participant who spoke on each item it cites. Unless
 \code{include_probes = TRUE}, no claim may share a run of 6 words with a probe
 answer that does not also occur in the transcript.
 
-Coverage is counted over the claims that pass: every participant, every
-participant who spoke on the item, every message, or every stage, as the
-unit requires, and every length asked for. A participant counts as covered
-only by a claim that reports what they said, with a message of theirs as
-evidence. The prose shows the status of a claim that is not \code{"stated"} at
-every length.
+The function counts coverage over the claims that pass, for every
+participant, every participant who spoke on the item, every message, or
+every stage, as the unit requires, and for every length requested. A
+participant counts as covered only by a claim that reports what they said,
+with a message of theirs as evidence. The prose shows the status of a
+claim that is not \code{"stated"} at every length.
 
-A reply that fails is sent back once, with each failure stated (for
-instance, that a quote is not in message 14, followed by the text of
-message 14); after a reply cut off at the token limit, the limit is
-doubled for the re-ask. If the second reply fails too, \code{on_fail = "error"} raises an error of class \code{focusgroup_summary_check_failure} with
-fields \code{checks} (the checks of both replies), \code{replies} (both raw
-replies), \code{segment}, \code{unit}, and \code{partial} (the summary of the units
-completed before it). \code{on_fail = "drop"} instead moves the failing claims
-to \code{rejected} and renders the summary from the rest, but still raises the
-error when a dropped claim reports a disagreement, a position held by one
-participant alone, or a change, or when the reply as a whole fails
-(invalid JSON, a cut-off reply, missing lengths, or coverage that the
-claims kept do not give).
+A failed evidence check triggers one request for a correction. An empty
+or cut-off reply gets a second attempt only with a cap, at twice that cap.
+A filtered reply or an unexpected tool call ends the attempts. If the
+checks still fail, \code{on_fail = "error"} raises
+\code{focusgroup_summary_check_failure}. Its fields include \code{checks} and
+\code{replies} for the attempts made, \code{segment}, \code{unit}, and \code{partial} (the
+summary of the units completed before it). With \code{on_fail = "drop"}, the
+function instead moves failing claims to \code{rejected} and writes the
+summary from the rest. It still raises the error when a dropped claim
+reports a disagreement, a position held by one participant alone, or a
+change, or when the reply as a whole fails (invalid JSON, a cut-off
+reply, missing lengths, or coverage that the claims kept do not give).
 }
 
 \section{Calls and structured output}{
 
 Calls are made one at a time, with call types \code{"summary_<by>"}, and are
 recorded in the \code{calls} component of the result, never in the session's
-records; the random-number state is the same after the call as before.
-The estimate checked against \code{max_calls} counts one re-ask per unit, an
-upper bound. A unit whose prompt is longer than the prompt window (64,000
-estimated tokens, counting bytes for text outside ASCII) stops the run
-before any call, with an error of class
-\code{focusgroup_summary_input_too_long}; \code{by = "item"} sends one guide item at
-a time. The token limit is written into the field the configuration uses
-(\code{max_completion_tokens}, \code{max_output_tokens}, or \code{max_tokens}). When the
-installed LLMR provides \code{\link[LLMR:enable_structured_output]{LLMR::enable_structured_output()}}, the request
-also carries the JSON schema of the reply, unless the configuration already
-sets a response format or is an Anthropic configuration with thinking
-enabled, which cannot take a forced tool call; set
-\code{options(focusgroup.summary_structured_output = FALSE)} for a model that
-rejects a schema. Otherwise the format is stated in the prompt alone.
-Either way every reply is validated locally. The schema and the mode are
-recorded in \code{metadata$structured_output}. No temperature or seed is set.
+records. The random-number state is the same after the call as before.
+The estimate checked against \code{max_calls} counts up to two calls per unit
+sent to the model. If a unit exceeds \code{context_limit}, the run stops before any
+call with a \code{focusgroup_summary_input_too_long} error. The package checks
+the reply against the transcript in every case. The function keeps a
+response format or tools supplied in \code{config}. Otherwise it asks LLMR to
+request structured output where available. Set
+\code{options(focusgroup.summary_structured_output = FALSE)} to use the prompt
+alone when \code{config} supplies neither a response format nor tools.
+The schema and mode are in \code{metadata$structured_output}.
 }
 
 \examples{
@@ -275,12 +285,13 @@ scripted <- function(experiments, ...) {
          quotes = list(list(message_id = 3, speaker = "P2",
                             text = "mornings are what retirees need")))
   }
+  experiments$finish_reason <- "stop"
   experiments$response_text <- as.character(jsonlite::toJSON(
     list(claims = list(claim), levels = list(headline = list(1))),
     auto_unbox = TRUE))
   experiments
 }
-cfg <- LLMR::llm_config("openai", "gpt-4o-mini")
+cfg <- LLMR::llm_config("openai", "gpt-5.4-nano")
 out <- summarize_focus_group(fg, cfg, compression = "headline",
                              .runner = scripted)
 out

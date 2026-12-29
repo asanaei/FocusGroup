@@ -12,9 +12,9 @@ built from such a roster, or the result of \code{\link[=run_focus_group]{run_foc
 }
 \value{
 A data frame with one row per participant and rendered field or
-item, in the order requested. A variable requested more than once has
-one row, and a sampling-weight column, which is never rendered, has
-none. The columns are:
+item, in the order requested. For survey files, a repeated request for a
+variable counts once among demographic fields and once among survey items.
+A sampling-weight column has no row. It has these columns.
 \describe{
 \item{agent_id}{The participant ID.}
 \item{kind}{\code{"demographic"} or \code{"item"}.}
@@ -36,41 +36,39 @@ dropped.}
 \item{template}{For an answer shown on a scale, the \code{scale_template}
 used; \code{NA} otherwise.}
 }
-The call stops when \code{x} carries no report, as for a roster built from
+The function stops when \code{x} has no report, as with a roster built from
 supplied persona text or a list subset from a roster.
 }
 \description{
-Returns the record, kept with a roster, of how every requested demographic
-field and survey item was rendered into each participant's persona: the
-text shown, or the reason it was left out. Rosters built from respondent
+Reports how each requested demographic field and survey item was used in
+each participant's persona. The report records the text shown or why the
+field or item was left out. It is kept with rosters built from respondent
 records by \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}, \code{\link[=create_agents_from_data]{create_agents_from_data()}}, and
-\code{\link[=create_agents]{create_agents()}} carry the report; check it before a session runs.
+\code{\link[=create_agents]{create_agents()}}.
 }
 \details{
-A field is "rendered" when the persona states it as the source gives it.
-It is a "fallback" when the persona shows it in a form that needs
-checking: a code that has no value label, shown as the code; a label
-exactly 80 characters long, which some survey releases (the ANES 2024 Stata
-file among them) produce by cutting longer labels; or the label of a
-negative code that does not match \code{na_strings}, where the release may use
-negative codes for missing data; or a field of a supplied record that
-holds several values, of which the persona shows the first. It is
-"dropped" when the persona leaves it out, which happens when there is no
-answer to show: no value, a value whose label is a missing-data label or
-is empty, a text value that is a missing-data label (see Rendering
-answers in \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}), a negative code without a
-label, an SPSS user-defined missing value, a record field that does not
-hold a single value, or a variable that is not in the file. An identifier
-is dropped too, with the reason "identifier column": a column whose name
-identifies respondents (\code{id}, \code{caseid}, \code{respondent_id}, \code{respid},
-\code{persona_id}, \code{uid}, \code{record_id}, \code{row_id}, \code{ResponseId},
-\code{participant_id}, \code{subject_id}, \code{user_id}, \code{PROLIFIC_PID}, \code{workerId},
-\code{caseno}, or \code{QKEY}, in any case and with or without separators, as in
-\code{ID} or \code{CaseID}), or, among the items
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}} chooses when \code{survey_vars} is \code{NULL}, a
-variable that looks like a case ID, as described there. The agents
-would otherwise read the respondent's ID; the roster keeps it in
-\code{source_ids}.
+The report marks fields shown in the persona as "rendered" or "fallback".
+It uses "fallback" for an unlabeled category code displayed as a code.
+It also flags file labels of exactly 80 characters, including scale labels,
+and negative codes with file labels that do not match \code{na_strings}. See
+Rendering answers in \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}.
+
+A field of a supplied record with several values is a "fallback" when
+the persona shows its first value. The persona drops the field if its
+first element is missing, blank, or lacks a single value. The report marks
+any field omitted from the persona as "dropped" and gives the reason.
+
+Identifiers are also dropped with the reason "identifier column". These
+include columns whose names identify respondents (\code{id}, \code{caseid},
+\code{respondent_id}, \code{respid}, \code{persona_id}, \code{uid}, \code{record_id}, \code{row_id},
+\code{ResponseId}, \code{participant_id}, \code{subject_id}, \code{user_id}, \code{PROLIFIC_PID},
+\code{workerId}, \code{caseno}, or \code{QKEY}), in any case and with or without
+separators, as in \code{ID} or \code{CaseID}. They also include variables that look
+like case IDs among the items \code{\link[=create_agents_from_survey]{create_agents_from_survey()}} chooses when
+\code{survey_vars} is \code{NULL}, as described there. The agents would otherwise
+read the respondent's ID. File and data frame constructors keep recognized
+identifier columns in \code{source_ids}. The report can contain identifiers in
+\code{code} even when the persona omits them.
 }
 \examples{
 toy <- data.frame(

@@ -20,7 +20,7 @@ run_focus_group(
   confirm = FALSE,
   max_tokens_config = NULL,
   reasoning_effort = NULL,
-  on_desire_failure = c("error", "random"),
+  on_desire_failure = c("random", "error"),
   injections = NULL,
   probes = NULL,
   moderator_verbatim = FALSE,
@@ -28,86 +28,99 @@ run_focus_group(
   call_on_text = NULL,
   handles = NULL,
   final_summary = TRUE,
-  .runner = NULL
+  .runner = NULL,
+  agents = NULL,
+  prompt_templates = "default",
+  context_limit = 64000L
 )
 }
 \arguments{
 \item{topic}{Character. Focus group topic.}
 
-\item{config}{An explicit \code{LLMR::llm_config} used by all agents and group-level
-model tasks.}
+\item{config}{An \code{LLMR::llm_config} for group tasks and agents without
+their own configuration. A prepared roster supplies the moderator's
+configuration if you omit this argument.}
 
-\item{n_participants}{Integer. Number of participants, excluding the moderator.}
+\item{n_participants}{Number of participants, excluding the moderator.
+A prepared roster determines this count.}
 
-\item{guide}{A named numeric vector or named list. The names are phases,
-among \code{"Opening"}, \code{"Icebreaker"}, \code{"Engagement"}, \code{"Exploration"}, and
-\code{"Closing"}, each at most once and in that order. Numeric values select that
-many moderator instructions from the phase banks. Character vectors supply
-the ordered instructions directly. The default is a compact session (one
-opening, one icebreaker, two engagement and three exploration questions,
-one closing); with the default flow, participants, response limit, and
-call-ons it plans at most 111 model outputs, inside the default
-\code{max_calls} of 120. Larger guides multiply quickly: each question round
-costs one output per response plus, under \code{"desire_based"}, one scoring
-output per participant. \code{NULL} runs a minimal script: an opening, one
-open discussion of \code{topic}, and a closing.}
+\item{guide}{Supply phase counts in a named numeric vector or use a
+named list to mix counts with lines of text. Use each phase at most
+once, in the order \code{Opening}, \code{Icebreaker}, \code{Engagement},
+\code{Exploration}, \code{Closing}. Only the middle three phases invite
+participant replies. A count selects lines for that phase from the
+\code{phase_} entries in \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}. The \code{extra_}
+entries supply any additional lines. A character vector gives one line
+per moderator turn. The default counts are
+1, 1, 2, 3 and 1. Use \code{NULL} for an opening, a discussion of
+\code{topic} and a closing.}
 
 \item{demographics}{Optional participant demographics, one row per
-participant. With this, \code{survey_responses}, and personas all absent, the
-participants are drawn from the bundled ANES 2024 records.}
+participant. If you omit \code{agents}, \code{demographics} and \code{survey_responses},
+the participants come from the 2024 American National Election Studies,
+a United States survey. The bundled 100 respondents were selected for
+diversity. Their demographics alone enter the default personas.
+This selection does not represent population proportions.}
 
 \item{survey_responses}{Optional participant survey answers, one row per
 participant.}
 
-\item{flow}{Character. One of \code{"round_robin"}, \code{"probabilistic"}, or
-\code{"desire_based"}.}
+\item{flow}{The default \code{"desire_based"} asks eligible participants
+to score their wish to speak. The highest score is selected, with random
+tie breaks. Use \code{"round_robin"} for a fixed rotation or
+\code{"probabilistic"} for a weighted draw. Neither needs scoring calls.}
 
 \item{seed}{Optional whole number (a fraction such as 1.7 is an error)
-governing in-package sampling: the respondents
-drawn from the bundled records and the random choices of the turn-taking
-flow, such as the speaker draws of \code{"probabilistic"} and the tie-breaks of
-\code{"desire_based"}. The random waits of a provider's retries do not draw
-from this stream. The caller's random-number state is restored when the
-function returns. The option \code{focusgroup.seed}, when set, fixes the
-respondent draw instead.}
+controlling sampling within the package, including the respondents drawn
+from the bundled records and turn-taking choices such as speaker draws in
+\code{"probabilistic"} and tie-breaks in \code{"desire_based"}. The random waits
+of a provider's retries do not draw from this stream. The caller's
+random-number state is restored when the function returns. The option
+\code{focusgroup.seed}, when set, takes precedence over \code{seed} for the
+draw from the bundled survey records. \code{seed} still governs speaker
+draws and tie breaks.}
 
-\item{message_mode}{Character. \code{"roleflip"} or \code{"flat"}.}
+\item{message_mode}{In \code{"roleflip"} mode participants see their own
+turns as assistant messages. In \code{"flat"} mode they see a labeled
+transcript in one user message.}
 
 \item{verbose}{Logical. Print session progress.}
 
-\item{max_participant_responses}{Optional integer maximum number of participant
-responses per moderator question. \code{NULL}, the default, uses the option
-\code{focusgroup.max_participant_responses}, which is 2 unless you set it.}
+\item{max_participant_responses}{Optional integer maximum number of
+participant replies per discussion item. Replies to call-ons are extra.
+\code{NULL}, the default, uses the option \code{focusgroup.max_participant_responses},
+which is 2 unless you set it.}
 
-\item{max_calls}{Integer. Maximum estimated live model outputs allowed without
-confirmation; a finite whole number.}
+\item{max_calls}{Integer. Maximum estimated live model outputs allowed
+without confirmation; a finite whole number.}
 
 \item{confirm}{Logical. Permit a live run whose estimate exceeds \code{max_calls}.}
 
 \item{max_tokens_config}{Optional named list of token limits by call type,
 as for \code{FocusGroup$new()}: \code{utterance}, \code{moderator}, \code{desire},
-\code{desire_retry}, \code{summary}, and \code{interim_summary}. A model that reasons
-before it answers needs \code{desire} and \code{desire_retry} large enough to hold
-its reasoning and the score.}
+\code{desire_retry}, \code{summary}, \code{interim_summary}, and \code{probe}. The model
+configuration takes precedence. FocusGroup adds no limit by default.
+An empty or cut-off reply gets one retry with a larger limit only
+when a limit was set. The retry leaves the configuration unchanged.}
 
 \item{reasoning_effort}{Optional reasoning-effort setting passed to the
 provider: one string, such as \code{"low"}, for every call, or a named vector
 by call type (\code{"moderator"}, \code{"participant"}, \code{"desire"}, \code{"summary"},
-\code{"probe"}). It is written over the \code{reasoning_effort} of \code{config} for
-those calls; \code{NULL} leaves \code{config} as it is. LLMR forwards it on
-OpenAI-compatible providers.}
+\code{"probe"}). It overrides the \code{reasoning_effort} of \code{config} for those
+calls; \code{NULL} leaves \code{config} as it is. LLMR adapts the setting to the
+model. Check \code{attr(result$calls, "response")} for adjustments.}
 
 \item{on_desire_failure}{Character. Under \code{"desire_based"}, what happens
-when a participant's desire score cannot be obtained after its retry.
-\code{"error"} (the default) stops the session with an error of class
-\code{focusgroup_desire_failure}, returned as a partial session as described
-in Details. \code{"random"} chooses the speaker among the participants with
-valid scores by the usual rule, and uniformly among the eligible
-participants only when none has a valid score; the failure is recorded
-in the selected message's \code{metadata$desire_scoring_failure}.}
+when a participant's desire score cannot be obtained.
+\code{"error"} stops the run. The error carries a partial result and
+a \code{focusgroup_desire_failure} parent. The default,
+\code{"random"}, applies the usual rule to participants with valid scores.
+If every score fails, it draws a speaker uniformly from the eligible
+participants. The session warns once and records failures in the
+selected message's \code{metadata$desire_scoring_failure}.}
 
 \item{injections}{Optional \code{\link[=fg_injection]{fg_injection()}} or list of injections, each
-placed into the session at its point. To compare sessions that share
+placed in the session at its point. To compare sessions that share
 everything before an injection, use \code{\link[=run_focus_group_arms]{run_focus_group_arms()}}.}
 
 \item{probes}{Optional \code{\link[=fg_probe]{fg_probe()}} or list of probes, private questions
@@ -116,15 +129,15 @@ asked of each participant at stated points. The answers are returned in
 
 \item{moderator_verbatim}{\code{FALSE} (the default) has the moderator's model
 render each guide item as a line of its own. \code{TRUE} delivers every guide
-item exactly as written, with no model call, and a vector of item
-numbers delivers those items so. A verbatim message carries
-\code{metadata$verbatim = TRUE}. The opening and closing instructions of the
-numeric phase banks are instructions to the moderator, so verbatim
-delivery suits a guide written as the lines to be said.}
+item exactly as written, with no model call. A vector of item numbers
+delivers those items exactly as written. A verbatim message carries
+\code{metadata$verbatim = TRUE}. A count in \code{Opening} or \code{Closing} selects
+instructions for the moderator from \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.
+Supply the moderator's exact words as guide text for verbatim delivery.}
 
-\item{call_on_silent}{Where the moderator calls on the participants who
-have not spoken since the previous such point, as described in Details:
-any of \code{"opening"}, \code{"midpoint"}, and \code{"end"} (the default is all
+\item{call_on_silent}{Where the moderator calls on participants who
+have not spoken since the previous call-on point, as described in Details.
+Choose any of \code{"opening"}, \code{"midpoint"}, and \code{"end"} (the default is all
 three), guide item numbers, or \code{"none"} (or \code{FALSE}) for no call-ons.}
 
 \item{call_on_text}{The call-on line. It must contain \code{{participant}},
@@ -138,14 +151,30 @@ agent IDs, or a character vector of handles named by agent ID, as for
 \code{FocusGroup$new()}.}
 
 \item{final_summary}{Logical. \code{TRUE} (the default) ends the session with a
-model-written summary; \code{FALSE} makes no summary call and leaves
-\code{summary} empty.}
+model-written summary; \code{FALSE} skips the final call and leaves
+\code{summary} empty. Long discussions can still need interim summaries.}
 
 \item{.runner}{Optional function used instead of live model calls. It
 receives a data frame with \code{config} and \code{messages} list-columns and returns
 those rows with at least \code{response_text}. Token columns such as
 \code{sent_tokens}, \code{rec_tokens}, and \code{total_tokens} are optional; when they are
 absent, usage is unknown.}
+
+\item{agents}{A named roster from \code{\link[=create_agents]{create_agents()}}, \code{\link[=create_agents_from_data]{create_agents_from_data()}}
+or \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}, with one moderator. The session uses
+copies and keeps each model. A supplied \code{.runner} applies to all copies.
+Omit \code{demographics} and \code{survey_responses} with a roster.}
+
+\item{prompt_templates}{The default assumes that participants tend to
+agree too readily. It encourages dissent and asks speakers who agree
+to add a point. This can increase disagreement. Use \code{"plain"} to let
+the persona and question guide the reply without cues about style
+or agreement. Both sets ask for two to five sentences. Supply a named
+list to replace entries in \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.}
+
+\item{context_limit}{The estimated number of tokens of conversation history
+to keep. The estimate counts four characters per token and runs low for
+non-Latin scripts. The latest message always stays in the history.}
 }
 \value{
 A \code{focus_group_result}, a list with these components:
@@ -159,8 +188,8 @@ to, 0 for the roster row), \code{speaker_id} (the agent ID), \code{handle} (the
 label the agents saw), \code{is_moderator}, \code{text}, \code{phase},
 \code{response_id}, \code{finish_reason}, \code{sent_tokens}, \code{rec_tokens},
 \code{total_tokens}, \code{duration_s}, \code{provider}, \code{model}, \code{timestamp} (in UTC),
-and the list-column \code{metadata}, which marks, among others, delivered
-lines (\code{verbatim}), injected messages (\code{injected}, \code{injection}),
+and the list-column \code{metadata}. The metadata includes markers for
+delivered lines (\code{verbatim}), injected messages (\code{injected}, \code{injection}),
 call-on lines (\code{call_on}, a list of \code{point}, \code{participant}, and
 \code{handle}), the replies to them (\code{called_on}), replies to a moderator
 line that addressed the speaker (\code{addressed}), replies whose
@@ -170,8 +199,8 @@ injected participant turns (\code{as_turn}; see \code{\link[=fg_injection]{fg_in
 \item{summary}{The final summary. It is \code{NA} when the final summary call
 failed, and \code{character(0)} in a partial result that stopped before it
 or in a session run with \code{final_summary = FALSE}.}
-\item{participants}{A data frame with one row per agent: \code{id}, \code{handle}, \code{role},
-\code{is_moderator}, \code{persona}, \code{communication_style} (the agent's
+\item{participants}{A data frame with one row per agent: \code{id}, \code{handle},
+\code{role}, \code{is_moderator}, \code{persona}, \code{communication_style} (the agent's
 style instruction), \code{demographics}, \code{survey_responses},
 \code{provider}, and \code{model}. When the participants were drawn from the
 bundled ANES records, the rows drawn are recorded in
@@ -186,40 +215,49 @@ not to this list.}
 \code{failure} (\code{NULL}, or a list with the \code{phase} and \code{message} of the
 error that stopped the session); then the conditions of the run:
 \code{max_participant_responses}, \code{seed} (\code{NA} when none was given),
-\code{on_desire_failure}, \code{reasoning_effort}, \code{max_tokens} (the token
-limit of each call type), \code{call_settings} (a data frame giving, for
-each call type and agent, the provider, model, and model parameters
-the calls start from), \code{prompt_templates}, \code{standing_rules} (the
-system-message rules for participants and the moderator),
-\code{disclosure}, \code{versions} (of FocusGroup, LLMR, and R), \code{started}, and
-\code{branch} (\code{NULL}, or for a session run by \code{\link[=run_focus_group_arms]{run_focus_group_arms()}} its
-arm and branch point), \code{handles} (a data frame of \code{agent_id} and
-\code{handle}), \code{call_on_silent} (a list of the \code{points} and the guide
-\code{items} they fall on, both empty when call-ons are off),
-\code{call_on_text}, \code{final_summary}, \code{guide} (the guide items as the
-session ran them, each a list with \code{phase} and, when set, \code{text} and
-\code{verbatim}), and \code{flow_params} (the parameters of the turn-taking
-rule: \code{initial_propensities} and \code{recovery_increment} for
+\code{on_desire_failure}, \code{reasoning_effort}, \code{max_tokens} (the limit
+supplied in \code{max_tokens_config} for each type, otherwise \code{NA}),
+\code{call_settings} (a data frame giving, for each call type and agent, the
+provider, model, and model parameters the calls start from),
+\code{prompt_templates}, \code{standing_rules} (the system-message rules for
+participants and the moderator), \code{disclosure}, \code{versions} (of
+FocusGroup, LLMR, and R), \code{started}, and \code{branch} (\code{NULL}, or for a
+session run by \code{\link[=run_focus_group_arms]{run_focus_group_arms()}} its arm and branch point),
+\code{handles} (a data frame of \code{agent_id} and \code{handle}), \code{call_on_silent}
+(a list of the \code{points} and the guide \code{items} they fall on, both empty
+when call-ons are off), \code{call_on_text}, \code{final_summary}, \code{guide} (the
+guide items as the session ran them, each a list with \code{phase} and, when
+set, \code{text} and \code{verbatim}), and \code{flow_params} (the parameters of the
+turn-taking rule: \code{initial_propensities} and \code{recovery_increment} for
 \code{"probabilistic"}, \code{min_desire_threshold} and \code{on_desire_failure}
-for \code{"desire_based"}, none otherwise). It holds no configuration
-object.}
+for \code{"desire_based"}, none otherwise). \code{template_set} names the set
+("custom" for a list), \code{rendering_report} records the persona fields
+when available, \code{persona_sources} distinguishes supplied descriptions
+from rendered persona fields, \code{context_limit} gives the history limit,
+and \code{checks} lists language checks that did not apply. It holds no
+configuration object.}
 \item{calls}{A data frame with one row per model call the session
 made, in order, including retries and failed calls: \code{call_id},
 \code{call_type} (\code{"moderator"}, \code{"participant"}, \code{"desire"}, \code{"summary"},
 \code{"interim_summary"}, or \code{"probe"}), \code{agent_id}, \code{attempt} (2 for a
 retry), \code{round}, \code{phase}, \code{message_id} (the message the call produced,
 if any), \code{provider}, \code{model}, the list-columns \code{settings} (the model
-parameters sent) and \code{messages} (the messages sent), \code{raw_text} (the
+parameters declared) and \code{messages} (the messages sent), \code{raw_text} (the
 reply before any cleaning), \code{thinking} (reasoning the provider returned
 separately), \code{cleaned_text}, \code{score} (for desire calls), \code{finish_reason},
 \code{response_id}, \code{sent_tokens}, \code{rec_tokens}, \code{total_tokens},
 \code{reasoning_tokens}, \code{duration_s}, \code{error} (the error a failed call
 raised), \code{timestamp}, and \code{arm} (the arm of a session continued by
 \code{\link[=run_focus_group_arms]{run_focus_group_arms()}}, otherwise \code{NA}). Only scalar sampling and
-length parameters enter \code{settings}; keys and endpoint addresses never
-do.}
+length parameters enter \code{settings}. The \code{response} attribute of
+\code{calls} holds a list named by call ID. Each entry gives
+the served model (\code{model_version}),
+the table of \code{adjustments} and whether LLMR read the reply from a
+log (\code{reused}). Missing details are \code{NA}. A table with zero rows
+means LLMR sent the request as declared.}
 \item{routing}{A data frame with one row per speaker selection: \code{pick},
-\code{round}, \code{phase}, \code{turn} (the participant turn it chose for),
+the selection number, then \code{round}, \code{phase}, and \code{turn} (the
+participant turn it chose for),
 \code{flow}, \code{rule} (such as \code{"rotation"}, \code{"propensity_draw"},
 \code{"highest_score"}, \code{"threshold_lowered"}, \code{"highest_below_threshold"},
 \code{"uniform_after_failure"}, or, for turns the flow did not choose,
@@ -230,8 +268,9 @@ moderator line that gave the turn; otherwise \code{NA}),
 \code{threshold}, \code{tie_break} (\code{"none"}, \code{"random"}, or \code{"draw"}),
 \code{scoring_mode}, and the list-columns \code{candidates}, \code{excluded} (named
 by participant, giving the reason, such as \code{"previous_speaker"} or
-\code{"score_failed"}), \code{scores} (desire scores, or selection
-probabilities for \code{"probabilistic"}), and \code{tied}, followed by \code{arm}.}
+\code{"score_failed"}), \code{scores} (the participants' ratings of how much
+they want to speak, or selection probabilities for \code{"probabilistic"}),
+and \code{tied}, followed by \code{arm}.}
 \item{probes}{A data frame with one row per probe answer: \code{probe} (its
 label), \code{point}, \code{agent_id}, \code{question}, \code{answer} (the final answer,
 or \code{NA} when none came), \code{value} (the number read from the answer for
@@ -246,7 +285,7 @@ never reached, which is also reported with a warning), \code{message_id},
 \code{speaker_id}, \code{from}, \code{visibility}, \code{text}, \code{cut_after_message_id}
 (the message it follows), \code{round}, \code{phase}, \code{turn}, \code{as_turn}
 (\code{TRUE} for a participant's injected turn), and \code{replaced} (for such
-a turn, the turn it took the place of: \code{"flow"}, \code{"addressed"}, or
+a turn, the turn it replaced: \code{"flow"}, \code{"addressed"}, or
 \code{"called_on"}; \code{"none"} for a line from someone other than the
 participant called on, who still answers next).}
 }
@@ -260,118 +299,124 @@ and \code{attempts} columns of \code{probes}, \code{communication_style} in
 \code{participants}, \code{as_turn} and \code{replaced} in \code{injections}, and
 \code{metadata$guide} and \code{metadata$flow_params}.
 
-A result is saved whole with \code{\link[=saveRDS]{saveRDS()}}, and its \code{focus_group} then
-holds the model configuration, which may contain a literal API key or a
-private endpoint, and the runner. \code{format()} writes the record without
-them, one JSON object per line, for a file that
-\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} reads back; see
-\code{\link[=format.focus_group_result]{format.focus_group_result()}}.
+\code{\link[=saveRDS]{saveRDS()}} saves the whole result. Its \code{focus_group} holds the model
+configuration, which may contain a literal API key or a private endpoint.
+It also holds the runner. \code{\link[=format.focus_group_result]{format.focus_group_result()}} omits the model
+configurations and runners from the JSON lines that
+\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} reads back.
 }
 \description{
-Constructs the agents, moderator guide, and turn-taking flow, then runs one
-focus group session. \code{config} has no default; every agent and group-level
-call uses the one supplied. Before a live run, the function estimates the
-number of generated model outputs and applies the \code{max_calls} limit unless
-\code{confirm} is \code{TRUE}.
+Use a simulated group to pilot a guide or compare how a model responds
+to different wording. The replies cannot tell you what the survey
+respondents would say or how common a view is in a population. Compare
+conditions across groups. Each participant can respond to earlier messages
+from the same group.
 }
 \details{
-At the end of each call-on item's discussion the moderator calls on every
+Choose \code{\link[=run_focus_group_arms]{run_focus_group_arms()}} to compare continuations of the same
+discussion. Use \code{LLMRagent::focus_group()} for a discussion among
+existing LLMRagent agents. Use this function for a phased guide and
+a record of how each speaker was chosen.
+
+At the end of each call-on item's discussion, the moderator calls on every
 participant who has not spoken since the previous call-on point, or since
 the start for the first, in roster order. \code{"opening"} is the first guide
 item participants answer, \code{"midpoint"} the middle one, and \code{"end"} the
-last; points that fall on the same item count once, and item numbers count
-every guide item, as \code{\link[=fg_after_item]{fg_after_item()}} does. Each call-on line is
-delivered as written, with no model call, and carries
-\code{metadata$call_on}; the participant then answers, with a cue in the turn
-instruction and no desire score, and the reply carries
-\code{metadata$called_on = TRUE}. With the default guide the points are items
-2, 4, and 7, so every participant speaks during the icebreaker. Krueger
-(2002) describes the opening question of a focus group as a round robin.
+last. Points that fall on the same item count once. Item numbers count
+every guide item, as \code{\link[=fg_after_item]{fg_after_item()}} does. Each call-on line is delivered
+as written, with no model call, and carries \code{metadata$call_on}. The
+participant then answers with a cue in the turn instruction and no desire
+score, and the reply carries \code{metadata$called_on = TRUE}. With the default
+guide the points are items 2, 4, and 7, so every participant speaks during
+the icebreaker. Krueger (2002) describes the opening question of a focus
+group as a round robin.
 
-The participants and the moderator see each other under handles, never
-under the IDs of the records: the IDs of \code{\link[=create_agents]{create_agents()}} are already
-\code{"P1"}, \code{"P2"}, ..., and the moderator appears as \code{"Moderator"}. When
-the moderator's last question opens or closes with one participant's
-handle ("P3, do you agree?", "P3: what do you think?", "Could you say
-more, P3?"), or is a short follow-up naming one ("And P3?", "What about
-P3?"), and does not also put it to the group, that participant takes the
-next turn, without a
-desire score and with a sentence in its turn instruction saying that the
-question was put to it, and the reply carries \code{metadata$addressed = TRUE}.
-A label
-a speaker writes for itself at the start of its reply (\verb{**MOD:**},
-\verb{P3:}) is removed, and the message carries
-\code{metadata$self_label_removed = TRUE}. A short opening self-introduction
-("As a teacher, ", "As a retired nurse, ") is removed too, and the
-message carries \code{metadata$preamble_removed = TRUE}; a longer opening
-clause, or one that belongs to the statement ("As a teacher I grade
-papers at night, ...", "As a result, ...", "As an alternative, ..."), is
-kept. In both cases the
-reply as returned stays in \code{calls}.
+The agents see each other's handles. The transcript keeps both IDs
+and handles. With the default roster the participants keep their IDs
+and the moderator appears as \code{"Moderator"}. If the moderator's last
+question opens or closes with one participant's handle ("P3, do you
+agree?", "P3: what do you think?", "Could you say more, P3?"), or is a
+short follow-up naming one ("And P3?", "What about P3?"), and is not also
+put to the group, that participant takes the next turn without a desire
+score. The turn instruction says the question was put to that participant,
+and the reply carries \code{metadata$addressed = TRUE}.
 
-The estimate counts one output for each moderator turn the model writes,
-one for each participant response a question round allows, one for each
-participant at each call-on point, one for each probe answer (two when the
-probe has a \code{scale}, for a possible re-ask), and one for the final
-summary. Under
+The function removes a label a speaker writes for itself at the start of
+its reply (\verb{**MOD:**}, \verb{P3:}), and the message carries
+\code{metadata$self_label_removed = TRUE}. It also removes a short opening
+self-introduction ("As a teacher, ", "As a retired nurse, "), and the
+message carries \code{metadata$preamble_removed = TRUE}. It keeps a longer
+opening clause or one that belongs to the statement
+("As a teacher I grade papers at night, ...", "As a result, ...",
+"As an alternative, ..."). In both cases the reply as returned stays in
+\code{calls}.
+
+The estimate counts one output for each model-written moderator turn, each
+participant response a question round allows, each participant at each
+call-on point, and each probe answer (two when the probe has a \code{scale}, for
+a possible re-ask). It also counts the final summary when enabled. Under
 \code{"desire_based"} it adds one desire score per participant before each
 response the flow chooses. With the default guide, six participants, and
-the default flow, two responses per question give an estimate of 111
-outputs (93 without call-ons) and three give 153. A session can make
+the default flow, two responses per question give an estimate of 112
+outputs (94 without call-ons) and three give 154. A session can make
 fewer calls, since the desire-based flow does not score the previous
 speaker, an addressed turn needs no scores, and a call-on point calls on
-only the participants who have been silent, or more, since incomplete
-replies are retried and a long discussion triggers interim summaries.
-\code{max_calls} applies to the estimate, and only to live runs: with
-\code{.runner} the session runs whatever the estimate.
+only the participants who have been silent. The estimate reserves an
+interim summary whenever the ten-round interval allows one. A short
+history may need none. The estimate excludes retries for empty or
+cut-off replies. Each such reply can add one call if you set a cap.
+\code{max_calls} applies to the estimate for live runs only. With \code{.runner},
+the session runs regardless of the estimate.
 
-When a model call fails partway through the session (a provider error that
-persists after retries, an error from \code{.runner}, a reply still incomplete
-after its retry, or a failed interim summary), the turns already completed
-are not lost. The function raises an error of class
-\code{focusgroup_incomplete_session} whose \code{partial} field holds the
-\code{focus_group_result} built from those turns, with \code{metadata$complete} set to
-\code{FALSE}. The error's \code{phase} field names the script phase that was running,
-such as \code{"engagement_question"}, or \code{"interim_summary"}, and its \code{parent}
-field holds the original error. Errors raised before the session starts,
-such as an invalid argument or the \code{max_calls} check, carry no partial
-result. A failed final summary is not an error of this kind: the function
-warns and returns the complete transcript with an \code{NA} summary.
+If a model call fails partway through the session (a provider error that
+persists after retries, an error from \code{.runner}, an incomplete reply
+after any permitted retry, or a failed interim summary), the function
+raises an error of class \code{focusgroup_incomplete_session}. Its \code{partial}
+field holds the \code{focus_group_result} built from the completed turns, with
+\code{metadata$complete} set to \code{FALSE}. The error's \code{phase} field names the
+script phase that was running, such as \code{"engagement_question"}, or
+\code{"interim_summary"}, and its \code{parent} field holds the original error.
+Errors raised before the session starts, such as an invalid argument or
+the \code{max_calls} check, carry no partial result. If the final summary fails,
+the function warns and returns the complete transcript with an \code{NA} summary.
 
-Token usage that a provider did not report is unknown, not zero. A call's
-total is its reported total, or the sum of its sent and received counts when
-both are known. The \code{usage} component adds the reported counts of every
-call FocusGroup makes, including retries of incomplete replies, desire
-scores, and interim summaries, and its \code{unknown} element counts the calls
-whose usage was incomplete. When \code{unknown} is positive the subtotals are
-lower bounds, and when it is \code{NA}, as after a call that raised an error, the
-number of such calls cannot be determined. Retries made inside
-\code{LLMR::call_llm_robust()} are not visible here and are not counted. A
-reported count that is not a nonnegative whole number is treated as
-unknown, with a warning.
+Unreported provider token usage is unknown. A call's total is its reported
+total, or the sum of its sent and received counts when both are known.
+The \code{usage} component adds the reported counts of every call FocusGroup
+makes, including retries of incomplete replies, desire scores, and interim
+summaries. Its \code{unknown} element counts the calls whose usage was
+incomplete. When \code{unknown} is positive, the subtotals are lower bounds.
+When it is \code{NA}, as after a call that raised an error, the number of such
+calls cannot be determined. Retries made inside \code{LLMR::call_llm_robust()}
+are not visible here and are not counted. A reported count that is not a
+nonnegative whole number is treated as unknown, with a warning.
 
 In the transcript, a message's token count is \code{NA} unless every call behind
 the message reported it. The message's \code{metadata} element \code{usage_unknown}
 gives the number of those calls whose usage was incomplete.
+
+To keep every model call with its full reply, call
+\code{LLMR::llm_log_enable("session.jsonl")} before the session.
+\code{\link[LLMR:llm_log_read]{LLMR::llm_log_read()}} opens the file as a data frame. With
+\code{reuse = TRUE}, a session run again with the same arguments and seed
+takes the replies it finds in the file and sends only the rest.
 }
 \examples{
 cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
                         api_key = LLMR::llm_api_key_env("GROQ_API_KEY"))
 guide <- list(
-  Opening = "Welcome the participants and state the ground rules.",
-  Exploration = "Which funding priority deserves attention first?",
-  Closing = "Thank the participants and close the session."
+  Exploration = "Which funding priority deserves attention first?"
 )
-
+agents <- create_agents(2, cfg)
 scripted <- function(experiments, ...) {
   experiments$response_text <- "Evening opening hours matter most to me."
+  experiments$finish_reason <- "stop"
   experiments
 }
 result <- run_focus_group(
   topic = "Library funding priorities",
-  config = cfg,
-  n_participants = 2,
-  guide = guide,
+  agents = agents, guide = guide, moderator_verbatim = TRUE,
+  prompt_templates = "plain", final_summary = FALSE,
   flow = "round_robin",
   verbose = FALSE,
   .runner = scripted
@@ -381,7 +426,7 @@ result$transcript[, c("speaker_id", "phase", "text")]
 # The scripted runner reports no token counts, so usage is unknown.
 result$usage
 
-# A session that fails partway returns what it completed.
+# Catch the partial result if a turn fails.
 failing <- local({
   calls <- 0
   function(experiments, ...) {
@@ -393,6 +438,7 @@ failing <- local({
 partial <- tryCatch(
   run_focus_group("Library funding priorities", cfg, n_participants = 2,
                   guide = guide, flow = "round_robin", verbose = FALSE,
+                  final_summary = FALSE,
                   .runner = failing),
   focusgroup_incomplete_session = function(e) e$partial
 )

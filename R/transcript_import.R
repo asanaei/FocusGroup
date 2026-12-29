@@ -1,43 +1,32 @@
-# File: R/transcript_import.R
-# Purpose: Build a FocusGroup object from an imported (e.g. human) transcript,
-# so the package's analysis methods run on conversations it did not simulate.
-
 #' Build a FocusGroup object from a transcript or a session file
 #'
-#' Turns a transcript that the package did not generate -- a human focus group,
-#' a transcript exported from other software, or a saved CSV -- or a session
-#' file the package wrote into a [FocusGroup] object whose
-#' `conversation_log` holds the turns. The
-#' returned object supports the analysis methods (`analyze()`,
-#' `analyze_participation_balance()`, `analyze_topics()`, `analyze_tfidf()`,
-#' `analyze_readability()`, `analyze_themes()`), the plotting methods,
-#' [analyze_focus_group()], [fg_turns()], and [summarize_focus_group()], and
-#' it can be continued with [run_focus_group_arms()]. No model call is made:
-#' importing and the descriptive analyses run offline, and only the
-#' model-dependent methods (`analyze_themes()`, `summarize()`) contact a
-#' provider when you call them.
+#' [focus_group_from_transcript()] reads a transcript or session into
+#' a [FocusGroup] object. Its `conversation_log` holds the turns in order.
+#' Import and descriptive analysis run offline. Supply a model configuration
+#' for [summarize_focus_group()] or to continue a discussion with
+#' [run_focus_group_arms()].
 #'
-#' One lightweight agent is created per speaker so that speaker-aware methods
-#' have a roster to report on. Unless `personas` or the file gives one, an
-#' agent carries a placeholder persona, and a session cannot be continued
-#' while a participant has it. Set `moderator_id` when the
-#' transcript identifies the moderator. When it is `NULL` and `data` has no
-#' `is_moderator` column, the moderator is the speaker whose id, ignoring case
-#' and surrounding spaces, is exactly one of "mod", "moderator",
-#' "facilitator", or "interviewer"; an id such as "Moderator 1" or "Modesto"
-#' does not match, and two matching speakers are an error. When no speaker is
-#' the moderator, a non-speaking "MOD" agent is added so the object is
-#' complete, a message says so, and every speaker is analyzed as a
-#' participant. Rows whose speaker is missing or blank are dropped with a
-#' warning; rows with speaker "System" are kept in the log but excluded from
-#' analyses, matching how the simulator treats its own roster message.
+#' The function creates one lightweight agent per speaker for the roster used
+#' by speaker-aware methods. An agent has a placeholder persona unless
+#' `personas` or the file supplies one. A session cannot continue while a
+#' participant has a placeholder persona.
+#'
+#' Set `moderator_id` when the transcript identifies the moderator. If it is
+#' `NULL` and `data` has no `is_moderator` column, the function identifies
+#' the moderator by speaker ID. The ID must be exactly "mod", "moderator",
+#' "facilitator", or "interviewer", ignoring case and surrounding spaces.
+#' IDs such as "Moderator 1" and "Modesto" do not match. Two matching speakers
+#' are an error. If no speaker is the moderator, the function adds a
+#' non-speaking "MOD" agent and reports this in a message. All speakers are
+#' then analyzed as participants. Rows with a missing or blank speaker are
+#' dropped with a warning. Rows with speaker "System" stay in the log but are
+#' excluded from analyses, as is the simulator's own roster message.
 #'
 #' @param data A data frame with one row per turn, in order; the path of a
 #'   session file (ending in `.jsonl`); a character vector of its lines; a
-#'   `focus_group_result`; or a `FocusGroup`. A result or a session object
-#'   is read as the file [format.focus_group_result()] writes for it, so
-#'   the object returned is always a new one, without model configurations
-#'   or runners.
+#'   `focus_group_result`; or a `FocusGroup`. A result or session object is
+#'   read in the file format written by [format.focus_group_result()]. The
+#'   returned object is separate and has no model configurations or runners.
 #' @param speaker_col Character. Name of the column holding the speaker id.
 #'   Default "speaker". For a data frame only.
 #' @param text_col Character. Name of the column holding the utterance text.
@@ -51,44 +40,40 @@
 #'   moderator. When `NULL`, an `is_moderator` column or the exact aliases
 #'   described above are used.
 #' @param personas `NULL`, or a character vector of personas named by
-#'   speaker id, which replace the placeholder or recorded persona of those
-#'   speakers; a speaker a continued session lets speak needs one.
+#'   speaker id. These replace the placeholder or recorded personas of those
+#'   speakers. A speaker needs a persona to speak in a continued session.
 #'
 #' @details
-#' Columns that a transcript exported by this package carries are kept when
-#' `data` has them, so a saved transcript can be read back without losing its
-#' record: `message_id`, `round`, `item`, `is_moderator`, `phase`,
-#' `response_id`, `finish_reason`, `sent_tokens`, `rec_tokens`,
-#' `total_tokens`, `duration_s`, `provider`, `model`, `timestamp`, and the
-#' list-column `metadata`. A field that is absent takes these values: messages are
-#' numbered in order, `is_moderator` follows the moderator found as described
-#' above, `round` counts the moderator's turns (0 throughout when there is no
-#' moderator), `item` starts a new guide item at each moderator turn (0
-#' before the first and for "System" rows), `phase` is `"imported"`,
-#' `metadata` is an empty list, and the
-#' other fields are `NA`. In particular, token counts that the transcript does
-#' not supply are unknown (`NA`), not zero, and importing adds no model calls
-#' to the object's usage counters.
+#' The reader keeps supplied message IDs, rounds and guide item numbers.
+#' It also reads `is_moderator`, `phase`, `response_id`, `finish_reason`,
+#' `sent_tokens`, `rec_tokens`, `total_tokens`, `duration_s`, `provider`,
+#' `model`, `timestamp` and the list-column `metadata`.
 #'
-#' The speakers keep their labels: the object's `handles` are the speaker
-#' ids, as with `handles = "ids"` in [FocusGroup], and every message's
-#' `handle` is its speaker id. A `handle` column in `data` is not read.
+#' The reader gives messages IDs starting at 1 if you omit `message_id`.
+#' It infers the moderator as described above. By default each moderator
+#' turn starts a round. Each moderator line except an injection or a call on
+#' a silent participant starts a guide item. Rounds and items start at zero
+#' before the first moderator line. The default
+#' phase is `"imported"`. Metadata defaults to an empty list and the other
+#' fields to `NA`. Import adds no model calls.
+#'
+#' For data frames, speaker IDs serve as handles. The reader ignores
+#' a separate `handle` column. Session files can specify handles.
 #'
 #' Supplied fields are checked rather than coerced. `message_id` must hold
-#' distinct positive whole numbers increasing down the rows; `round`, `item`, and the
-#' token counts nonnegative whole numbers; `duration_s` nonnegative numbers;
-#' and `metadata` lists or `NULL`. Numbers stored as text are accepted, and
-#' `NA` is allowed except in `message_id`. A value that fails these checks is
-#' an error naming the column and its rows.
+#' distinct positive whole numbers increasing down the rows; `round`,
+#' `item`, and the token counts nonnegative whole numbers; `duration_s`
+#' nonnegative numbers; and `metadata` lists or `NULL`. Numbers stored as
+#' text are accepted, and `NA` is allowed except in `message_id`. A value
+#' that fails these checks is an error naming the column and its rows.
 #'
 #' An `is_moderator` column must hold `TRUE` or `FALSE` in every row, as
-#' logical values or as the text "TRUE" and "FALSE"; it must give each speaker
-#' a single role and mark at most one
-#' speaker; it must agree with `moderator_id` when both are given. A column
-#' that marks no speaker means the transcript has no moderator, and the
-#' aliases are not consulted. "System" cannot be the moderator. If a
-#' participant is already named "MOD", the placeholder moderator is named
-#' "MOD_2", or the next free suffix.
+#' logical values or as the text "TRUE" and "FALSE". It must give each
+#' speaker a single role, mark at most one speaker, and agree with
+#' `moderator_id` when both are given. A column that marks no speaker means
+#' the transcript has no moderator, and the aliases are not consulted.
+#' "System" cannot be the moderator. If a participant is already named "MOD",
+#' the placeholder moderator is named "MOD_2", or the next free suffix.
 #'
 #' Timestamps may be date-times, dates, numbers of seconds since 1970-01-01
 #' UTC, or ISO 8601 text such as "2026-03-01", "2026-03-01 14:30:00", or
@@ -100,52 +85,52 @@
 #' A session file has one JSON object per line, each with a `type`; the file
 #' `system.file("fg-session-spec.md", package = "FocusGroup")` describes the
 #' format for a person or a language model converting a transcript.
-#' [format.focus_group_result()] writes the file of a result, which this
-#' function reads back with every setting and record: the roster with
-#' personas, styles, and handles; the guide; the turn-taking rule and its
-#' parameters; the settings, such as the token limits, the call-on points,
-#' and the templates; the summary; and the routing, probe, injection, and
-#' call records. A result written and read back gives the same file when
-#' written again.
+#' [format.focus_group_result()] writes the file of a result. This function
+#' reads it back with the roster, guide, turn-taking rule, and saved settings. It
+#' also reads the summary and the routing, probe, injection, and call
+#' records. The file does not contain the messages sent with each call.
 #'
-#' Only `message` lines with `speaker_id` and `text` are required. Every
-#' problem in a file (a line that is not JSON or not an object, an unknown
-#' line type or field, a value of the wrong type, a missing `text`, message
-#' ids that do not increase, two moderators, a speaker not declared when
-#' participants are, an item outside the guide, a negative token count, a
-#' file of one JSON value
-#' written over several lines) is reported at once, by an error of class
-#' `focusgroup_format_error` whose `problems` field is a data frame of
-#' `row` (the line), `field`, and `problem`. A field whose name starts with
-#' `x_` is one the format does not define: on a `session` or `item` line it
-#' is kept, without the prefix, in the metadata or the guide item, as
-#' [format.focus_group_result()] writes such fields; on other lines it is
-#' ignored. A byte-order mark and Windows line endings are accepted.
-#' A path that is not a `.jsonl` file, such as a CSV or RDS file, is refused:
-#' read it into R first.
+#' The session line stores the template set name, its text and the persona
+#' rendering report when available. A custom flow cannot be rebuilt from its
+#' name. The reader warns and uses round robin for the analysis object.
+#' `records$info$flow_fallback` gives the recorded and substitute flows. The
+#' record cannot be continued.
+#'
+#' Only `message` lines with `speaker_id` and `text` are required. The reader
+#' groups errors from the same validation pass into a condition of class
+#' `focusgroup_format_error`. Its `problems` field is a data frame with
+#' `row` (the line), `field`, and `problem`. The format does not define
+#' fields whose names start with `x_`. On a `session` or `item` line, the
+#' reader keeps such fields without the prefix in the metadata or guide item,
+#' as [format.focus_group_result()] writes them. The reader ignores extensions
+#' outside the session and guide. Version 2 adds typed session settings and
+#' response details. The reader accepts a byte-order mark and Windows line
+#' endings. The function refuses paths to files that are not `.jsonl`, such
+#' as CSV or RDS files. Read these files into R first.
 #'
 #' A file without `participant` lines takes its speakers from the messages,
 #' with the moderator found as for a data frame. A message injected from an
-#' outside voice (`metadata$injected`) never makes its speaker a
-#' participant. A file that records no run, such as a converted human
-#' transcript, is read with these defaults: each moderator line becomes a
-#' guide item delivered as written, a `generic_discussion` item when a
-#' participant replies to it, a `transition` when none does, and the
-#' `closing` when it is the last line and unanswered; call-ons are off; the
-#' handles are the speaker ids; `max_participant_responses` is the longest
-#' run of participant turns between moderator lines; and the turn-taking
-#' rule is round robin, continuing from the last speaker. A moderator line
+#' outside voice (`metadata$injected`) never makes its speaker a participant.
+#' For a file that records no run, such as a converted human transcript, each
+#' moderator line becomes a guide item delivered as written. The item is
+#' `generic_discussion` when a participant replies, `transition` when none
+#' does, and `closing` when the last line has no reply. Call-ons are off,
+#' handles are speaker IDs, and `max_participant_responses` is the longest run
+#' of participant turns between moderator lines. The turn-taking rule is
+#' round robin, continuing from the last speaker. These settings govern a
+#' continuation. An imported transcript's record leaves unknown settings
+#' missing, and its report describes only the discussion. A moderator line
 #' that gives its `phase` gives its item that phase.
 #'
-#' The record of a run made by FocusGroup 0.5.5 or earlier, saved without its
-#' session object, has no `item` lines and no `flow_params`. Its guide is
-#' rebuilt from the moderator's recorded lines, one item per guide line with
-#' the phase that line records, and every item is marked verbatim: a line
-#' that was delivered verbatim gives the item's text, while for a line the
-#' moderator's model generated the guide text is unknown, so a warning (of
-#' class `focusgroup_guide_rebuilt`) names those items and says that a
-#' continuation delivers their lines as recorded. The failure rule of
-#' `"desire_based"` is read from the session line's `on_desire_failure`.
+#' A record saved without its session object from a run made by FocusGroup
+#' 0.5.5 or earlier has no `item` lines or `flow_params`. The guide is rebuilt
+#' from the moderator's recorded lines, with one item per guide line and the
+#' phase recorded on that line. Every item is marked verbatim. If a line was
+#' delivered verbatim, it supplies the item's text. If the moderator's model
+#' generated a line, the guide text is unknown. A warning of class
+#' `focusgroup_guide_rebuilt` names these items and says that a continuation
+#' delivers their lines as recorded. The failure rule of `"desire_based"` is
+#' read from the session line's `on_desire_failure`.
 #'
 #' @return A [FocusGroup] object with a populated `conversation_log`.
 #' @seealso [analyze_focus_group()] to run the descriptive analyses in one
@@ -174,21 +159,6 @@ focus_group_from_transcript <- function(data,
                                         moderator_id = NULL,
                                         personas = NULL) {
   personas <- .fg_check_personas(personas)
-  if (!is.data.frame(data)) {
-    return(.fg_read_record(data, speaker_col, text_col, topic, moderator_id, personas))
-  }
-  if (!is.character(speaker_col) || length(speaker_col) != 1L ||
-      is.na(speaker_col) || !nzchar(speaker_col)) {
-    stop("`speaker_col` must name one column in `data`.", call. = FALSE)
-  }
-  if (!is.character(text_col) || length(text_col) != 1L ||
-      is.na(text_col) || !nzchar(text_col)) {
-    stop("`text_col` must name one column in `data`.", call. = FALSE)
-  }
-  if (!all(c(speaker_col, text_col) %in% names(data))) {
-    stop("Columns '", speaker_col, "' and '", text_col,
-         "' must both be present in `data`.", call. = FALSE)
-  }
   if (!is.null(topic) && (!is.character(topic) || length(topic) != 1L ||
                           is.na(topic) || !nzchar(trimws(topic)))) {
     stop("`topic` must be `NULL` or a non-empty character string.", call. = FALSE)
@@ -200,97 +170,25 @@ focus_group_from_transcript <- function(data,
          call. = FALSE)
   }
 
-  log <- .fg_import_log(data, speaker_col, text_col, moderator_id)
-
-  # One placeholder agent per speaker. "System" stays out of the roster: it is
-  # the simulator's bookkeeping label, filtered from analyses by convention.
-  speakers <- unique(vapply(log, function(m) m$speaker_id, character(1)))
-  speakers <- setdiff(speakers, "System")
-  if (!length(speakers)) {
-    stop("The transcript contains no speakers other than 'System'.", call. = FALSE)
-  }
-  is_mod <- vapply(speakers, function(s) {
-    any(vapply(log, function(m)
-      identical(m$speaker_id, s) && isTRUE(m$is_moderator), logical(1)))
-  }, logical(1))
-
-  agents <- lapply(seq_along(speakers), function(i) {
-    FGAgent$new(
-      id = speakers[i],
-      agent_details = list(direct_persona_description = .fg_placeholder_persona(speakers[i])),
-      config = NULL,
-      is_moderator = is_mod[i]
-    )
-  })
-  names(agents) <- speakers
-
-  resolved_moderator_id <- if (any(is_mod)) speakers[which(is_mod)[1]] else "MOD"
-  if (!any(is_mod)) {
-    suffix <- 2L
-    while (resolved_moderator_id %in% speakers) {
-      resolved_moderator_id <- paste0("MOD_", suffix)
-      suffix <- suffix + 1L
+  if (is.data.frame(data)) {
+    if (!is.character(speaker_col) || length(speaker_col) != 1L ||
+        is.na(speaker_col) || !nzchar(speaker_col)) {
+      stop("`speaker_col` must name one column in `data`.", call. = FALSE)
     }
-  }
-  if (!resolved_moderator_id %in% names(agents)) {
-    reason <- if (is.null(moderator_id) && "is_moderator" %in% names(data)) {
-      "The `is_moderator` column marks no speaker as the moderator"
-    } else {
-      paste("No speaker id is a moderator alias (mod, moderator, facilitator,",
-            "interviewer)")
+    if (!is.character(text_col) || length(text_col) != 1L ||
+        is.na(text_col) || !nzchar(text_col)) {
+      stop("`text_col` must name one column in `data`.", call. = FALSE)
     }
-    shown <- paste(utils::head(speakers, 6L), collapse = ", ")
-    if (length(speakers) > 6L) shown <- paste0(shown, ", ...")
-    message(sprintf(paste0(
-      "%s, so all %d speakers (%s) are analyzed as participants and a ",
-      "non-speaking \"%s\" placeholder was added. Set `moderator_id` to name the ",
-      "moderator."),
-      reason, length(speakers), shown, resolved_moderator_id))
-    agents[[resolved_moderator_id]] <- FGAgent$new(
-      id = resolved_moderator_id,
-      agent_details = list(direct_persona_description = .fg_placeholder_moderator),
-      config = NULL,
-      is_moderator = TRUE
-    )
+    if (!all(c(speaker_col, text_col) %in% names(data))) {
+      stop("Columns '", speaker_col, "' and '", text_col,
+           "' must both be present in `data`.", call. = FALSE)
+    }
+    messages <- .fg_import_rows(data, speaker_col, text_col, moderator_id)
+    return(.fg_build_session(list(message = messages), topic, moderator_id, personas))
   }
-
-  the_topic <- topic %||% "Imported transcript"
-  # The imported text names its speakers, so the agents see the speaker
-  # labels as they are; nothing runs here, so no message says so.
-  fg <- withCallingHandlers(
-    FocusGroup$new(
-      topic = the_topic,
-      purpose = paste("Analyze an imported focus group transcript on:", the_topic),
-      agents = agents,
-      moderator_id = resolved_moderator_id,
-      turn_taking_flow = RoundRobinFlow$new(agents, resolved_moderator_id),
-      # A one-entry placeholder script: the conversation already happened, so
-      # nothing here is meant to run (and the empty-script message is not useful).
-      question_script = list(list(phase = "generic_discussion", text = the_topic)),
-      handles = "ids"
-    ),
-    focusgroup_handles_ids = function(m) invokeRestart("muffleMessage"))
-  fg$conversation_log <- log
-  .fg_apply_personas(fg, personas)
-}
-
-# focus_group_from_transcript() for a session file, JSON lines, a result, or
-# a FocusGroup: each is written as session lines, which are read into a
-# fresh FocusGroup.
-.fg_read_record <- function(data, speaker_col, text_col, topic, moderator_id, personas) {
   if (!identical(speaker_col, "speaker") || !identical(text_col, "text")) {
-    stop("`speaker_col` and `text_col` apply to a data frame; a session file names ",
+    stop("`speaker_col` and `text_col` apply to a data frame. A session file names ",
          "its fields `speaker_id` and `text`.", call. = FALSE)
-  }
-  if (!is.null(topic) && (!is.character(topic) || length(topic) != 1L ||
-                          is.na(topic) || !nzchar(trimws(topic)))) {
-    stop("`topic` must be `NULL` or a non-empty character string.", call. = FALSE)
-  }
-  if (!is.null(moderator_id) &&
-      (!is.character(moderator_id) || length(moderator_id) != 1L ||
-       is.na(moderator_id) || !nzchar(trimws(moderator_id)))) {
-    stop("`moderator_id` must be `NULL` or a non-empty character string.",
-         call. = FALSE)
   }
   lines <- if (inherits(data, "focus_group_result")) {
     format(data)
@@ -349,11 +247,9 @@ focus_group_from_transcript <- function(data,
   as.POSIXct(values, origin = "1970-01-01", tz = "UTC")
 }
 
-.fg_import_log <- function(data, speaker_col, text_col, moderator_id) {
-  if (anyNA(c(speaker_col, text_col)) ||
-      !all(c(speaker_col, text_col) %in% names(data))) {
-    stop("Could not find speaker and text columns.", call. = FALSE)
-  }
+# Decode data frame columns before the shared session reader assigns roles
+# and reconstructs the guide.
+.fg_import_rows <- function(data, speaker_col, text_col, moderator_id) {
   speakers <- as.character(data[[speaker_col]])
   keep <- !is.na(speakers) & nzchar(trimws(speakers))
   if (any(!keep)) warning(sprintf("Dropped %d row(s) with a missing or blank speaker.",
@@ -409,13 +305,8 @@ focus_group_from_transcript <- function(data,
     expected <- speakers == moderator_id
     if (!is.null(flags) && any(flags != expected)) stop("`is_moderator` conflicts with `moderator_id`.", call. = FALSE)
     flags <- expected
-  } else if (is.null(flags)) {
-    flags <- tolower(trimws(speakers)) %in% c("mod", "moderator", "facilitator", "interviewer")
-    if (length(unique(speakers[flags])) > 1L) {
-      stop("More than one speaker matches a moderator alias; supply `moderator_id`.", call. = FALSE)
-    }
   }
-  if (any(flags & speakers == "System")) stop("'System' cannot be the moderator.", call. = FALSE)
+  if (!is.null(flags) && any(flags & speakers == "System")) stop("'System' cannot be the moderator.", call. = FALSE)
   text <- as.character(data[[text_col]])
   if (anyNA(text)) {
     warning(sprintf("%d utterance(s) with missing text were imported as empty text.", sum(is.na(text))), call. = FALSE)
@@ -430,14 +321,10 @@ focus_group_from_transcript <- function(data,
        (is.list(data$timestamp) && !inherits(data$timestamp, "POSIXt")))) {
     invalid("timestamp", seq_len(n))
   }
-  # Without an `item` column, a new item begins at each moderator message;
-  # the turns before the first, and the "System" rows, are item 0.
-  item <- if ("item" %in% names(data)) number("item", NA_integer_) else
-    as.integer(ifelse(speakers == "System", 0L, cumsum(flags)))
-  fields <- list(message_id = message_id,
-    round = if ("round" %in% names(data)) number("round", NA_integer_) else as.integer(cumsum(flags)),
-    item = item,
-    speaker_id = speakers, handle = speakers, is_moderator = flags, text = text,
+  fields <- list(message_id = message_id, .row = source_rows,
+    round = if ("round" %in% names(data)) number("round", NA_integer_),
+    item = if ("item" %in% names(data)) number("item", NA_integer_),
+    speaker_id = speakers, is_moderator = flags, text = text,
     phase = character_field("phase", "imported"),
     response_id = character_field("response_id"), finish_reason = character_field("finish_reason"),
     sent_tokens = number("sent_tokens", NA_integer_), rec_tokens = number("rec_tokens", NA_integer_),
@@ -445,6 +332,7 @@ focus_group_from_transcript <- function(data,
     provider = character_field("provider"), model = character_field("model"),
     timestamp = if ("timestamp" %in% names(data)) .fg_import_timestamps(data$timestamp) else
       as.POSIXct(rep(NA_real_, n), origin = "1970-01-01", tz = "UTC"))
+  fields <- Filter(Negate(is.null), fields)
   metadata <- if ("metadata" %in% names(data)) data$metadata else rep(list(list()), n)
   # A nested data frame, as jsonlite::fromJSON() makes of an array of
   # objects, is a list of columns, not of rows.

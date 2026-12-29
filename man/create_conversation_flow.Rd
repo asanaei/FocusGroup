@@ -14,23 +14,23 @@ Supported: "round_robin", "probabilistic", "desire_based".}
 
 \item{moderator_id}{Character. The ID of the moderator agent.}
 
-\item{flow_params}{List. Additional parameters specific to the chosen flow type.
-For "probabilistic": \code{initial_propensities} (named numeric vector), \code{recovery_increment} (numeric).
-For "desire_based": \code{min_desire_threshold} (numeric) and
-\code{on_desire_failure}, \code{"error"} (the default) or \code{"random"}. Under
-\code{"error"} a desire score that cannot be obtained, after its retry, stops
-the session with an error of class \code{focusgroup_desire_failure}. Under
-\code{"random"} the speaker is chosen among the participants with valid
-scores by the usual rule, and uniformly among the eligible participants
-only when none has a valid score; the failure is recorded in the
-selected message's \code{metadata$desire_scoring_failure}. Earlier versions
-always chose uniformly at random when any score failed.}
+\item{flow_params}{List. Additional parameters for the chosen flow type.
+For "probabilistic": \code{initial_propensities} (named numeric vector) and
+\code{recovery_increment} (numeric). For "desire_based":
+\code{min_desire_threshold} (numeric) and \code{on_desire_failure}, \code{"random"}
+(the default) or \code{"error"}. Under \code{"error"}, failure to obtain a desire
+score stops the session with an error of class
+\code{focusgroup_desire_failure}. Under \code{"random"}, the usual rule selects
+among participants with valid scores. If none has a valid score, the
+speaker is chosen uniformly among eligible participants. The failure is
+recorded in the selected message's \code{metadata$desire_scoring_failure}.}
 }
 \value{
-An initialized \code{ConversationFlow} object (e.g., \code{RoundRobinFlow}, \code{ProbabilisticFlow}, \code{DesireBasedFlow}).
+An initialized \code{ConversationFlow} object (e.g., \code{RoundRobinFlow},
+\code{ProbabilisticFlow}, \code{DesireBasedFlow}).
 }
 \description{
-Factory function to create an instance of a \code{ConversationFlow} subclass.
+Creates an instance of a \code{ConversationFlow} subclass.
 }
 \examples{
 cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",

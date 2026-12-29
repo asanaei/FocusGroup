@@ -2,7 +2,7 @@
 % Please edit documentation in R/interventions.R
 \name{run_focus_group_arms}
 \alias{run_focus_group_arms}
-\title{Run Arms of a Focus Group from One Shared Prefix}
+\title{Run Focus Group Arms from a Shared Prefix}
 \usage{
 run_focus_group_arms(
   topic,
@@ -21,14 +21,18 @@ run_focus_group_arms(
   confirm = FALSE,
   max_tokens_config = NULL,
   reasoning_effort = NULL,
-  on_desire_failure = c("error", "random"),
+  on_desire_failure = c("random", "error"),
   probes = NULL,
   moderator_verbatim = FALSE,
   call_on_silent = c("opening", "midpoint", "end"),
   call_on_text = NULL,
   handles = NULL,
   final_summary = TRUE,
-  .runner = NULL
+  .runner = NULL,
+  agents = NULL,
+  prompt_templates = "default",
+  n_groups = 1L,
+  context_limit = 64000L
 )
 }
 \arguments{
@@ -36,79 +40,89 @@ run_focus_group_arms(
 continue, a \code{FocusGroup} or a \code{focus_group_result}; see "Continuing a
 recorded session".}
 
-\item{config}{An explicit \code{LLMR::llm_config} used by all agents and group-level
-model tasks.}
+\item{config}{An LLMR configuration. A recorded session uses the same one
+for every arm. When starting from a topic you can omit \code{config}
+if \code{agents} supplies a moderator configuration.}
 
 \item{arms}{A named list of at least two arms, as described in Details.}
 
-\item{n_participants}{Integer. Number of participants, excluding the moderator.}
+\item{n_participants}{Number of participants, excluding the moderator.
+A prepared roster determines this count.}
 
-\item{guide}{A named numeric vector or named list. The names are phases,
-among \code{"Opening"}, \code{"Icebreaker"}, \code{"Engagement"}, \code{"Exploration"}, and
-\code{"Closing"}, each at most once and in that order. Numeric values select that
-many moderator instructions from the phase banks. Character vectors supply
-the ordered instructions directly. The default is a compact session (one
-opening, one icebreaker, two engagement and three exploration questions,
-one closing); with the default flow, participants, response limit, and
-call-ons it plans at most 111 model outputs, inside the default
-\code{max_calls} of 120. Larger guides multiply quickly: each question round
-costs one output per response plus, under \code{"desire_based"}, one scoring
-output per participant. \code{NULL} runs a minimal script: an opening, one
-open discussion of \code{topic}, and a closing.}
+\item{guide}{Supply phase counts in a named numeric vector or use a
+named list to mix counts with lines of text. Use each phase at most
+once, in the order \code{Opening}, \code{Icebreaker}, \code{Engagement},
+\code{Exploration}, \code{Closing}. Only the middle three phases invite
+participant replies. A count selects lines for that phase from the
+\code{phase_} entries in \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}. The \code{extra_}
+entries supply any additional lines. A character vector gives one line
+per moderator turn. The default counts are
+1, 1, 2, 3 and 1. Use \code{NULL} for an opening, a discussion of
+\code{topic} and a closing.}
 
 \item{demographics}{Optional participant demographics, one row per
-participant. With this, \code{survey_responses}, and personas all absent, the
-participants are drawn from the bundled ANES 2024 records.}
+participant. If you omit \code{agents}, \code{demographics} and \code{survey_responses},
+the participants come from the 2024 American National Election Studies,
+a United States survey. The bundled 100 respondents were selected for
+diversity. Their demographics alone enter the default personas.
+This selection does not represent population proportions.}
 
 \item{survey_responses}{Optional participant survey answers, one row per
 participant.}
 
-\item{flow}{Character. One of \code{"round_robin"}, \code{"probabilistic"}, or
-\code{"desire_based"}.}
+\item{flow}{The default \code{"desire_based"} asks eligible participants
+to score their wish to speak. The highest score is selected, with random
+tie breaks. Use \code{"round_robin"} for a fixed rotation or
+\code{"probabilistic"} for a weighted draw. Neither needs scoring calls.}
 
 \item{seed}{Optional whole number (a fraction such as 1.7 is an error)
-governing in-package sampling: the respondents
-drawn from the bundled records and the random choices of the turn-taking
-flow, such as the speaker draws of \code{"probabilistic"} and the tie-breaks of
-\code{"desire_based"}. The random waits of a provider's retries do not draw
-from this stream. The caller's random-number state is restored when the
-function returns. The option \code{focusgroup.seed}, when set, fixes the
-respondent draw instead.}
+controlling sampling within the package, including the respondents drawn
+from the bundled records and turn-taking choices such as speaker draws in
+\code{"probabilistic"} and tie-breaks in \code{"desire_based"}. The random waits
+of a provider's retries do not draw from this stream. The caller's
+random-number state is restored when the function returns. The option
+\code{focusgroup.seed}, when set, takes precedence over \code{seed} for the
+draw from the bundled survey records. \code{seed} still governs speaker
+draws and tie breaks.}
 
-\item{message_mode}{Character. \code{"roleflip"} or \code{"flat"}.}
+\item{message_mode}{In \code{"roleflip"} mode participants see their own
+turns as assistant messages. In \code{"flat"} mode they see a labeled
+transcript in one user message.}
 
 \item{verbose}{Logical. Print session progress.}
 
-\item{max_participant_responses}{Optional integer maximum number of participant
-responses per moderator question. \code{NULL}, the default, uses the option
-\code{focusgroup.max_participant_responses}, which is 2 unless you set it.}
+\item{max_participant_responses}{Optional integer maximum number of
+participant replies per discussion item. Replies to call-ons are extra.
+\code{NULL}, the default, uses the option \code{focusgroup.max_participant_responses},
+which is 2 unless you set it.}
 
-\item{max_calls}{Integer. Maximum estimated live model outputs allowed without
-confirmation; a finite whole number.}
+\item{max_calls}{Integer. Maximum estimated live model outputs allowed
+without confirmation; a finite whole number.}
 
 \item{confirm}{Logical. Permit a live run whose estimate exceeds \code{max_calls}.}
 
 \item{max_tokens_config}{Optional named list of token limits by call type,
 as for \code{FocusGroup$new()}: \code{utterance}, \code{moderator}, \code{desire},
-\code{desire_retry}, \code{summary}, and \code{interim_summary}. A model that reasons
-before it answers needs \code{desire} and \code{desire_retry} large enough to hold
-its reasoning and the score.}
+\code{desire_retry}, \code{summary}, \code{interim_summary}, and \code{probe}. The model
+configuration takes precedence. FocusGroup adds no limit by default.
+An empty or cut-off reply gets one retry with a larger limit only
+when a limit was set. The retry leaves the configuration unchanged.}
 
 \item{reasoning_effort}{Optional reasoning-effort setting passed to the
 provider: one string, such as \code{"low"}, for every call, or a named vector
 by call type (\code{"moderator"}, \code{"participant"}, \code{"desire"}, \code{"summary"},
-\code{"probe"}). It is written over the \code{reasoning_effort} of \code{config} for
-those calls; \code{NULL} leaves \code{config} as it is. LLMR forwards it on
-OpenAI-compatible providers.}
+\code{"probe"}). It overrides the \code{reasoning_effort} of \code{config} for those
+calls; \code{NULL} leaves \code{config} as it is. LLMR adapts the setting to the
+model. Check \code{attr(result$calls, "response")} for adjustments.}
 
 \item{on_desire_failure}{Character. Under \code{"desire_based"}, what happens
-when a participant's desire score cannot be obtained after its retry.
-\code{"error"} (the default) stops the session with an error of class
-\code{focusgroup_desire_failure}, returned as a partial session as described
-in Details. \code{"random"} chooses the speaker among the participants with
-valid scores by the usual rule, and uniformly among the eligible
-participants only when none has a valid score; the failure is recorded
-in the selected message's \code{metadata$desire_scoring_failure}.}
+when a participant's desire score cannot be obtained.
+\code{"error"} stops the run. The error carries a partial result and
+a \code{focusgroup_desire_failure} parent. The default,
+\code{"random"}, applies the usual rule to participants with valid scores.
+If every score fails, it draws a speaker uniformly from the eligible
+participants. The session warns once and records failures in the
+selected message's \code{metadata$desire_scoring_failure}.}
 
 \item{probes}{Optional \code{\link[=fg_probe]{fg_probe()}} or list of probes. A probe at or
 before the branch point is asked once, in the prefix; a later one is
@@ -116,15 +130,15 @@ asked in every arm.}
 
 \item{moderator_verbatim}{\code{FALSE} (the default) has the moderator's model
 render each guide item as a line of its own. \code{TRUE} delivers every guide
-item exactly as written, with no model call, and a vector of item
-numbers delivers those items so. A verbatim message carries
-\code{metadata$verbatim = TRUE}. The opening and closing instructions of the
-numeric phase banks are instructions to the moderator, so verbatim
-delivery suits a guide written as the lines to be said.}
+item exactly as written, with no model call. A vector of item numbers
+delivers those items exactly as written. A verbatim message carries
+\code{metadata$verbatim = TRUE}. A count in \code{Opening} or \code{Closing} selects
+instructions for the moderator from \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.
+Supply the moderator's exact words as guide text for verbatim delivery.}
 
-\item{call_on_silent}{Where the moderator calls on the participants who
-have not spoken since the previous such point, as described in Details:
-any of \code{"opening"}, \code{"midpoint"}, and \code{"end"} (the default is all
+\item{call_on_silent}{Where the moderator calls on participants who
+have not spoken since the previous call-on point, as described in Details.
+Choose any of \code{"opening"}, \code{"midpoint"}, and \code{"end"} (the default is all
 three), guide item numbers, or \code{"none"} (or \code{FALSE}) for no call-ons.}
 
 \item{call_on_text}{The call-on line. It must contain \code{{participant}},
@@ -138,122 +152,142 @@ agent IDs, or a character vector of handles named by agent ID, as for
 \code{FocusGroup$new()}.}
 
 \item{final_summary}{Logical. \code{TRUE} (the default) ends the session with a
-model-written summary; \code{FALSE} makes no summary call and leaves
-\code{summary} empty.}
+model-written summary; \code{FALSE} skips the final call and leaves
+\code{summary} empty. Long discussions can still need interim summaries.}
 
 \item{.runner}{Optional function used instead of live model calls. It
 receives a data frame with \code{config} and \code{messages} list-columns and returns
 those rows with at least \code{response_text}. Token columns such as
 \code{sent_tokens}, \code{rec_tokens}, and \code{total_tokens} are optional; when they are
 absent, usage is unknown.}
+
+\item{agents}{A named roster from \code{\link[=create_agents]{create_agents()}}, \code{\link[=create_agents_from_data]{create_agents_from_data()}}
+or \code{\link[=create_agents_from_survey]{create_agents_from_survey()}}, with one moderator. The session uses
+copies and keeps each model. A supplied \code{.runner} applies to all copies.
+Omit \code{demographics} and \code{survey_responses} with a roster.}
+
+\item{prompt_templates}{A template set or named replacements as in
+\code{\link[=run_focus_group]{run_focus_group()}}. Omit to keep a recorded session's wording.}
+
+\item{n_groups}{Number of groups to run. Each group starts a separate
+session and shares its prefix across arms. A prepared roster is copied
+for each group. The default roster is drawn for each group. A recorded
+prefix stays fixed across groups.}
+
+\item{context_limit}{Estimated tokens of history to keep. The estimate
+runs low for non-Latin scripts. Omit to keep a recorded limit.}
 }
 \value{
 A \code{focus_group_arms} object, a list with:
 \describe{
 \item{arms}{A named list of \code{focus_group_result} objects, one per arm,
 each a complete session as returned by \code{\link[=run_focus_group]{run_focus_group()}}. Its
-transcript, calls, and records begin with the shared prefix; its
-\code{usage} counts the whole session, prefix included; and its
-\code{metadata$branch} records the arm, the branch point, the number of
-prefix messages and calls, and \code{prefix_hash}, a hash of the prefix
-transcript that is the same in every arm.}
+transcript, calls, and records begin with the shared prefix, and its
+\code{usage} counts the whole session, including the prefix. Its
+\code{metadata$branch} records the arm, branch point, and counts of shared
+messages and calls.}
 \item{prefix}{The shared prefix as a \code{focus_group_result} with
 \code{metadata$complete} set to \code{FALSE} and no summary.}
 \item{branch_point}{The branch point, as written, such as
 \code{"fg_after_item(4)"}.}
 \item{injections}{A data frame of every arm's injections, as in
 \code{\link[=run_focus_group]{run_focus_group()}}.}
-\item{probes}{A data frame of every probe answer: those asked in the
-prefix once, with \code{arm} set to \code{NA}, and those asked in each arm.}
-\item{usage}{The token usage of all the calls made: the prefix once and
-each arm's remainder. Adding up the arms' own \code{usage} would count the
-prefix once per arm.}
+\item{probes}{A data frame of every probe answer, including those asked
+once in the prefix, with \code{arm} set to \code{NA}, and those asked in each arm.}
+\item{usage}{Token usage for all calls, counting the prefix once and each
+arm's remainder. Adding up the arms' own \code{usage} would count the prefix
+once per arm.}
 \item{metadata}{A list with \code{topic}, \code{branch_point}, \code{arms} (the arm
-names), \code{estimated_calls}, \code{seed}, \code{prefix_messages}, \code{prefix_hash},
-\code{complete}, and \code{failure}.}
+names), \code{estimated_calls}, \code{seed}, \code{prefix_messages},
+\code{template_set}, \code{prompt_templates}, \code{complete}, and \code{failure}.}
 }
+With \code{n_groups > 1}, \code{groups} holds one such object per group. Each
+prefix and arm records \code{metadata$group_id}. The combined \code{probes} and
+\code{injections} tables include \code{group_id}. The combined usage counts the
+prefix once per group. Access an arm with \code{x$groups[[1]]$arms[[1]]}.
+
 When a call fails, the run stops with an error of class
-\code{focusgroup_incomplete_arms} whose \code{partial} field holds the
-\code{focus_group_arms} object built from what was completed, with the arm
-that failed, if any, as a partial session; its \code{arm} field names that arm
-and its \code{parent} field holds the original error.
+\code{focusgroup_incomplete_arms}. Its \code{partial} field holds the
+\code{focus_group_arms} object built from what was completed, with the failed
+arm, if any, as a partial session. Its \code{arm} field names that arm, and
+its \code{parent} field holds the original error.
 }
 \description{
-Runs a session up to an injection point once, then continues the full
-remainder of the session (every later question and turn, and the final
-summary) once per arm, so that every arm shares each message before the
-injection. Comparing the arms then compares sessions that differ only in
-what was injected and in what followed from it.
+Runs a session to an injection point once, then continues the rest of the
+session once per arm. The continuation includes every later question and
+turn, plus the final summary if enabled. Each arm shares the messages
+before the injection. The injected messages and subsequent replies can
+differ across arms.
 }
 \details{
-Each arm is \code{NULL}, which continues the prefix with nothing injected, one
-\code{\link[=fg_injection]{fg_injection()}}, or a list of injections. The first injection of every
-arm that has one must name the same point; that point is where the
-session branches. An arm's later injections may name later points. A
-neutral injection at the branch point, rather than \code{NULL}, gives a control
-arm that also receives a message there.
+Each arm is \code{NULL}, which continues with nothing injected, one
+\code{\link[=fg_injection]{fg_injection()}}, or a list of injections. All arms with injections must
+name the same point in their first injection. That point is where the
+session branches. Later injections in an arm may name later points. A
+neutral injection at the branch point gives a control arm a message there;
+\code{NULL} does not.
 
-The prefix is run once, with its probes, and a copy of the whole session
-(agents, turn-taking state, records, and token counters) is taken at the
-branch point; each arm continues its own copy. Each arm also starts from
-the random-number state at the branch point, so the random draws that
-follow, such as tie-breaks and probabilistic speaker choices, use the same
-stream in every arm; a provider's retries, which wait a random time, do
-not draw from it. With \code{seed}, the whole run is reproducible; without it,
-the arms still share the stream from the branch point on.
+The prefix runs once, including its probes. At the branch point, each arm
+receives a copy of the session, including its agents, turn-taking state,
+records, and token counters. Each arm also starts from the random-number
+state at the branch point. Random draws for tie-breaks and probabilistic
+speaker choices therefore use the same stream in every arm. The random
+waits for a provider's retries do not draw from that stream. The seed
+controls sampling and speaker draws. Model replies can vary across runs.
 
-A branch point must lie within the guide: \code{fg_after_item(k)} needs \code{k} no
+A branch point must lie within the guide. \code{fg_after_item(k)} needs \code{k} no
 larger than the number of guide items, and \code{fg_before_turn(t)} needs \code{t}
-no larger than the number of participant turns the guide allows. A point
-the session still does not reach, as when a custom flow chooses no
-speaker, stops the run with an error of class
-\code{focusgroup_injection_unreached}.
+no larger than the number of participant turns the guide allows.
+If the session ends before that point, \code{focusgroup_incomplete_arms}
+has phase \code{"branch_point"} and parent \code{focusgroup_injection_unreached}.
 
-The estimate checked against \code{max_calls} is that of one session times the
-number of arms, an upper bound, since the prefix is paid once.
+The estimate counts shared calls once per group and reserves calls
+for each continuation. It includes potential call-ons and probe
+re-asks. The estimate for the whole run is checked before any live call.
+A supplied runner keeps the estimate and bypasses the limit.
+The estimate excludes retries of capped, incomplete replies.
 }
 \section{Continuing a recorded session}{
 
 When \code{topic} is a recorded session, a \code{FocusGroup} or a
 \code{focus_group_result} (for example one read from a session file by
-\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}), no prefix is run: each arm continues the
-record from a participant turn. The branch point must be
+\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}), each arm continues the record from a
+participant turn without running a prefix. The branch point must be
 \code{fg_before_turn(t)}, where turn \code{t} is the \code{t}-th message by a
-participant. The messages before it are the shared prefix, taken from the
-record as they are, and the record's turn \code{t} and everything after it are
-replaced by each arm's continuation. An arm \code{fg_injection(text, at = fg_before_turn(t), from = "P2")} has P2 say \code{text} as turn \code{t} (see
-\code{\link[=fg_injection]{fg_injection()}}); a \code{NULL} arm regenerates turn \code{t} and the rest; an
+participant. The messages before it form the shared prefix, taken from
+the record as they are. Each arm's continuation replaces the record's turn
+\code{t} and everything after it. An arm \code{fg_injection(text, at = fg_before_turn(t), from = "P2")} has P2 say \code{text} as turn \code{t} (see
+\code{\link[=fg_injection]{fg_injection()}}). A \code{NULL} arm regenerates turn \code{t} and the rest. An
 outside voice or a moderator line can also be injected there.
 
-The session is rebuilt as it stood just before turn \code{t}: the guide item
-and its stage, the turns already given on it, the call-on queue, a
-participant the moderator's last line addressed, the question in force,
-the interim summary in force, and the turn-taking rule's state, with the
-record's personas, handles, guide, settings, templates, standing rules,
-and message construction. \code{config} and \code{.runner} are given to every agent;
-\code{reasoning_effort} and \code{max_tokens_config}, when given, replace the
-record's. The arguments that the record fixes (\code{n_participants}, \code{guide},
-\code{demographics}, \code{survey_responses}, \code{flow}, \code{message_mode},
-\code{max_participant_responses}, \code{on_desire_failure}, \code{moderator_verbatim},
-\code{call_on_silent}, \code{call_on_text}, and \code{handles}) must be left out. A probe
-at the branch point itself is asked once, on the rebuilt session, before
-the arms, so that every arm shares its answers, as a probe there is asked
-in the prefix of a new session. A probe or an injection at a point the
-record has already passed is an error, and so is a transcript without
-moderator lines, which has no guide item to continue, as
-are a custom turn-taking flow, whose state cannot be rebuilt, a record
-without a topic, and a participant who has only the placeholder persona of
-an imported transcript; give personas with \code{focus_group_from_transcript(x, personas = ...)}. Everything is checked before any call. Under round robin
-with a model that replies the same way to the same messages, a \code{NULL} arm
-repeats the record. Each arm's \code{calls} and \code{usage} hold the record's calls
-before the cut and the arm's own after it. With \code{seed}, the caller's
-random-number state is restored afterwards.
+The session is rebuilt as it stood just before turn \code{t}, using the record's
+personas, handles, guide, settings, templates, standing rules, and message
+construction. The rebuilt state includes the guide item and its stage, the
+turns already given on it, the call-on queue, a participant addressed by the
+moderator's last line, the current question and interim summary, and the
+turn-taking rule's state. Each agent receives \code{config} and \code{.runner}.
+When supplied, \code{reasoning_effort} and \code{max_tokens_config} replace those in
+the record. A file without a template set name cannot distinguish a
+built-in token limit from a user limit of the same size. A continuation
+warns and omits those limits unless you supply them. Leave out
+\code{n_participants}, \code{guide}, \code{demographics}, \code{survey_responses}, \code{flow},
+\code{message_mode}, \code{max_participant_responses}, \code{on_desire_failure},
+\code{moderator_verbatim}, \code{call_on_silent}, \code{call_on_text}, \code{handles}, and
+\code{agents}; the record fixes these arguments. A probe at the branch point
+is asked once on the rebuilt session before the arms, so they share its
+answers, as in the prefix of a new session. A probe or injection at a
+point the record has already passed is an error. So is a transcript
+without moderator lines, which has no guide item to continue; a custom
+turn-taking flow, whose state cannot be rebuilt; a record without a topic;
+or a participant with only the placeholder persona of an imported
+transcript. Give personas with \code{focus_group_from_transcript(x, personas = ...)}. Everything is checked before any call. A control can
+differ from the recording even under round robin. Each arm's \code{calls} and
+\code{usage} hold the record's calls before the cut and the arm's own after it.
+With \code{seed}, the caller's random-number state is restored afterwards.
 
-A continuation of a human transcript is a model's continuation of a human
-discussion: the later moderator lines are the recorded ones, delivered as
-written, and the participants' turns are generated from the personas
-given. Arms are comparable with one another, not with the people who took
-part.
+A model continues a human transcript using the recorded moderator lines as
+written and generating participant turns from the given personas. The arms
+are comparable with one another, though not with the people who took part.
 }
 
 \examples{
@@ -261,6 +295,7 @@ cfg <- LLMR::llm_config("groq", "openai/gpt-oss-20b",
                         api_key = LLMR::llm_api_key_env("GROQ_API_KEY"))
 scripted <- function(experiments, ...) {
   experiments$response_text <- "Evening hours matter most to people who work."
+  experiments$finish_reason <- "stop"
   experiments
 }
 guide <- list(Opening = "Welcome the participants.",
@@ -276,14 +311,14 @@ arms <- list(
 out <- run_focus_group_arms(
   "Library hours", cfg, arms = arms, n_participants = 2, guide = guide,
   flow = "round_robin", verbose = FALSE,
-  probes = fg_probe("From 1 to 7, how strongly do you favor longer hours?",
+  n_groups = 2, seed = 110,
+  probes = fg_probe("Who would benefit from longer hours?",
                     at = list(fg_after_item(3), "end")),
   .runner = scripted)
 out
-out$probes[, c("arm", "point", "agent_id", "answer")]
+out$probes[, c("group_id", "arm", "point", "agent_id", "answer")]
 
-# Continue a recorded session from its third participant turn: as recorded,
-# and with P2 saying something else there.
+# Regenerate turn three or give P2 a scripted turn there.
 session <- run_focus_group("Library hours", cfg, n_participants = 2,
                            guide = guide, flow = "round_robin",
                            verbose = FALSE, .runner = scripted)

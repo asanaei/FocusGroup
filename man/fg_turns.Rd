@@ -18,7 +18,9 @@ arm names; an arm's rows start after the branch point), \code{message_id},
 \code{injected}, \code{visibility} (\code{"shared"} or \code{"participants"}), \code{verbatim},
 \code{words}, \code{rule} (the routing rule that chose a participant turn),
 \code{candidates} and \code{excluded} (list-columns from the routing record),
-\code{trigger_message_id}, \code{link}, and \code{linked_message_id}.
+\code{trigger_message_id}, \code{link}, and \code{linked_message_id}. With several
+groups, the table also gives \code{group_id} and the segment includes the
+group number.
 
 Results made before guide items and handles were recorded take \code{item}
 from \code{round} (or, for an imported transcript without rounds, start a new
@@ -26,17 +28,18 @@ item at each moderator message, with item 0 before the first) and
 \code{handle} from \code{speaker_id}.
 }
 \description{
-One row per logged message, in order, with what the records say about how
-the speaker came to have the floor. No model is called. The System roster
-row is left out.
+Returns one row per logged message, in order, with what the records say
+about how the speaker got the floor. It makes no model calls and leaves
+out the System roster row.
 }
 \details{
 \code{link} is \code{"addressed"} when the moderator's preceding line named the
 participant, \code{"called_on"} when the moderator called on a participant who
-had been silent, and otherwise \code{"sequence"}: the message simply follows the
-one before it, which says nothing about whom it answers. For the first two,
-\code{linked_message_id} is the moderator's line (the routing record's
-\code{trigger_message_id}); for \code{"sequence"}, the previous message.
+had been silent, and \code{"sequence"} otherwise. A sequence message follows
+the previous message; the link does not say whom it answers. For the first
+two, \code{linked_message_id} is the ID of the moderator's line (the routing
+record's \code{trigger_message_id}). For \code{"sequence"}, it is the previous
+message's ID.
 }
 \examples{
 transcript <- data.frame(

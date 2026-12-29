@@ -11,11 +11,11 @@ A character vector of regular expressions.
 }
 \description{
 Returns the regular expressions that \code{\link[=create_agents_from_survey]{create_agents_from_survey()}} uses by
-default to recognize value labels marking an answer as missing, such as
-"Refused", "Don't know", "Inapplicable", and the labels the ANES and WVS
-give their negative missing-data codes ("-3. RESTRICTED", "-6. No post
-interview"). Patterns are matched ignoring case. Extend the vector to
-match another file's vocabulary.
+default to identify value labels for missing answers. Examples include
+"Refused", "Don't know", "Inapplicable", and labels for negative missing-data
+codes in the ANES and WVS ("-3. RESTRICTED", "-6. No post interview").
+Patterns are matched ignoring case. Extend the vector to match labels in
+another file.
 }
 \examples{
 na <- c(fg_default_na_strings(), "prefer not to say")

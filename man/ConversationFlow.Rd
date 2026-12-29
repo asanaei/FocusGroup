@@ -4,28 +4,29 @@
 \alias{ConversationFlow}
 \title{ConversationFlow Base Class}
 \value{
-An R6 generator meant for subclassing; instances are built by
-\code{\link[=create_conversation_flow]{create_conversation_flow()}}, which returns a \code{ConversationFlow}
-subclass object ready for \link{FocusGroup}.
+An R6 generator for subclassing. \code{\link[=create_conversation_flow]{create_conversation_flow()}}
+builds an instance of a \code{ConversationFlow} subclass ready for \link{FocusGroup}.
 }
 \description{
-\code{ConversationFlow} is an R6 base class defining the interface for turn-taking
-mechanisms in a focus group simulation. Subclasses implement specific strategies
+\code{ConversationFlow} is an R6 base class that defines the interface for
+turn-taking in a focus group simulation. Subclasses implement strategies
 for selecting the next speaker.
 }
 \section{Methods for Subclassing}{
 
 \describe{
-\item{\code{initialize(agents, moderator_id)}}{Sets up the flow. Call \code{super$initialize(agents, moderator_id)}.}
-\item{\code{select_next_speaker(focus_group)}}{\emph{Required}. Logic to choose the next \code{FGAgent} to speak.
-Should return the agent object or \code{NULL}.}
-\item{\code{update_state_post_selection(speaker_id, focus_group)}}{Optional. Updates internal state
-after a speaker has spoken. Base implementation updates \code{self$last_speaker_id}.}
+\item{\code{initialize(agents, moderator_id)}}{Sets up the flow. Call
+\code{super$initialize(agents, moderator_id)}.}
+\item{\code{select_next_speaker(focus_group)}}{\emph{Required}. Chooses the next
+\code{FGAgent} to speak. Should return the agent object or \code{NULL}.}
+\item{\code{update_state_post_selection(speaker_id, focus_group)}}{Optional.
+Updates internal state after a speaker has spoken. The base
+implementation updates \code{self$last_speaker_id}.}
 \item{\code{note_moderator_turn()}}{Optional. Called after every moderator
-line: a guide item, a call-on line, or an injected moderator message.
-Base implementation clears \code{self$last_speaker_id}, so that a flow that
-passes over the previous speaker bars only back-to-back participant
-turns.}
+line, whether it is a guide item, a call-on line, or an injected
+moderator message. The base implementation clears
+\code{self$last_speaker_id}, so a flow that passes over the previous speaker
+bars only back-to-back participant turns.}
 }
 }
 
@@ -38,127 +39,135 @@ RandomFlow <- R6::R6Class("RandomFlow", inherit = ConversationFlow,
     }))
 }
 \section{Public fields}{
-\if{html}{\out{<div class="r6-fields">}}
-\describe{
-\item{\code{agents}}{A named list of \code{FGAgent} objects participating in the conversation.}
+  \if{html}{\out{<div class="r6-fields">}}
+  \describe{
+    \item{\code{agents}}{A named list of \code{FGAgent} objects in the conversation.}
 
-\item{\code{participant_ids}}{A character vector of agent identifiers, excluding the moderator.}
+    \item{\code{participant_ids}}{A character vector of agent identifiers, excluding
+the moderator.}
 
-\item{\code{moderator_id}}{Character. The ID of the moderator agent.}
+    \item{\code{moderator_id}}{Character. The ID of the moderator agent.}
 
-\item{\code{last_speaker_id}}{The ID of the agent who last spoke. Can be \code{NULL}.}
+    \item{\code{last_speaker_id}}{The ID of the agent who last spoke. Can be \code{NULL}.}
 
-\item{\code{selection_metadata}}{Details recorded for the latest selection when
-it departs from the flow's usual rule, such as a lowered desire threshold
-or, under \code{on_desire_failure = "random"}, a desire-scoring failure.}
+    \item{\code{selection_metadata}}{Details recorded when the latest selection
+departs from the flow's usual rule, such as a lowered desire threshold
+or a desire-scoring failure under \code{on_desire_failure = "random"}.}
 
-\item{\code{routing_record}}{The record of the latest selection, whatever rule
-made it: a list with \code{flow}, \code{rule}, \code{candidates}, \code{excluded} (a named
+    \item{\code{routing_record}}{The latest selection, regardless of the rule used.
+The list contains \code{flow}, \code{rule}, \code{candidates}, \code{excluded} (a named
 character vector giving the reason each excluded participant was passed
-over), \code{scores}, \code{threshold}, \code{tied}, \code{tie_break}, and \code{selected_id}. A
-running session copies it into its routing record after every pick. A
-subclass that does not set it is recorded with rule \code{"custom"}.}
-}
-\if{html}{\out{</div>}}
+over), \code{scores}, \code{threshold}, \code{tied}, \code{tie_break}, and \code{selected_id}.
+A running session records the selection when it gives a participant a turn.
+A subclass that does not set it is recorded with rule \code{"custom"}.}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-ConversationFlow-new}{\code{ConversationFlow$new()}}
-\item \href{#method-ConversationFlow-select_next_speaker}{\code{ConversationFlow$select_next_speaker()}}
-\item \href{#method-ConversationFlow-update_state_post_selection}{\code{ConversationFlow$update_state_post_selection()}}
-\item \href{#method-ConversationFlow-note_moderator_turn}{\code{ConversationFlow$note_moderator_turn()}}
-\item \href{#method-ConversationFlow-clone}{\code{ConversationFlow$clone()}}
-}
+  \itemize{
+    \item \href{#method-ConversationFlow-initialize}{\code{ConversationFlow$new()}}
+    \item \href{#method-ConversationFlow-select_next_speaker}{\code{ConversationFlow$select_next_speaker()}}
+    \item \href{#method-ConversationFlow-update_state_post_selection}{\code{ConversationFlow$update_state_post_selection()}}
+    \item \href{#method-ConversationFlow-note_moderator_turn}{\code{ConversationFlow$note_moderator_turn()}}
+    \item \href{#method-ConversationFlow-clone}{\code{ConversationFlow$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-ConversationFlow-new"></a>}}
-\if{latex}{\out{\hypertarget{method-ConversationFlow-new}{}}}
-\subsection{Method \code{new()}}{
-Initializes the ConversationFlow object.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ConversationFlow$new(agents, moderator_id)}\if{html}{\out{</div>}}
+\if{html}{\out{<a id="method-ConversationFlow-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-ConversationFlow-initialize}{}}}
+\subsection{\code{ConversationFlow$new()}}{
+  Initializes the ConversationFlow object.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ConversationFlow$new(agents, moderator_id)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{agents}}{A named list of \code{FGAgent} objects.}
+      \item{\code{moderator_id}}{Character. The ID of the moderator agent.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{agents}}{A named list of \code{FGAgent} objects.}
-
-\item{\code{moderator_id}}{Character. The ID of the moderator agent.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ConversationFlow-select_next_speaker"></a>}}
 \if{latex}{\out{\hypertarget{method-ConversationFlow-select_next_speaker}{}}}
-\subsection{Method \code{select_next_speaker()}}{
-Selects the next speaker. Must be implemented by subclasses.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ConversationFlow$select_next_speaker(focus_group)}\if{html}{\out{</div>}}
+\subsection{\code{ConversationFlow$select_next_speaker()}}{
+  Selects the next speaker. Must be implemented by subclasses.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ConversationFlow$select_next_speaker(focus_group)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{focus_group}}{The \code{FocusGroup} object managing the simulation, providing context.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The \code{FGAgent} object of the selected speaker, or \code{NULL}.
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{focus_group}}{The \code{FocusGroup} object managing the simulation, providing context.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-The \code{FGAgent} object of the selected speaker, or \code{NULL}.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ConversationFlow-update_state_post_selection"></a>}}
 \if{latex}{\out{\hypertarget{method-ConversationFlow-update_state_post_selection}{}}}
-\subsection{Method \code{update_state_post_selection()}}{
-Updates internal state after a speaker is selected.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ConversationFlow$update_state_post_selection(speaker_id, focus_group)}\if{html}{\out{</div>}}
+\subsection{\code{ConversationFlow$update_state_post_selection()}}{
+  Updates internal state after a speaker is selected.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ConversationFlow$update_state_post_selection(speaker_id, focus_group)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{speaker_id}}{The ID of the agent who was selected and just spoke.}
+      \item{\code{focus_group}}{The \code{FocusGroup} object.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{speaker_id}}{The ID of the agent who was selected and just spoke.}
-
-\item{\code{focus_group}}{The \code{FocusGroup} object.}
-}
-\if{html}{\out{</div>}}
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ConversationFlow-note_moderator_turn"></a>}}
 \if{latex}{\out{\hypertarget{method-ConversationFlow-note_moderator_turn}{}}}
-\subsection{Method \code{note_moderator_turn()}}{
-Notes that the moderator has just spoken. The participant
-who spoke before the moderator's line is then no longer the previous
-speaker: whoever closed one question may open the next.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ConversationFlow$note_moderator_turn()}\if{html}{\out{</div>}}
+\subsection{\code{ConversationFlow$note_moderator_turn()}}{
+  Clear the last speaker after a moderator turn so the
+participant who closed one question can open the next.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ConversationFlow$note_moderator_turn()}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    The flow, invisibly.
+  }
 }
 
-\subsection{Returns}{
-The flow, invisibly.
-}
-}
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-ConversationFlow-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-ConversationFlow-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{ConversationFlow$clone(deep = FALSE)}\if{html}{\out{</div>}}
+\subsection{\code{ConversationFlow$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{ConversationFlow$clone(deep = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }

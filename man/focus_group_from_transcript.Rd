@@ -16,10 +16,9 @@ focus_group_from_transcript(
 \arguments{
 \item{data}{A data frame with one row per turn, in order; the path of a
 session file (ending in \code{.jsonl}); a character vector of its lines; a
-\code{focus_group_result}; or a \code{FocusGroup}. A result or a session object
-is read as the file \code{\link[=format.focus_group_result]{format.focus_group_result()}} writes for it, so
-the object returned is always a new one, without model configurations
-or runners.}
+\code{focus_group_result}; or a \code{FocusGroup}. A result or session object is
+read in the file format written by \code{\link[=format.focus_group_result]{format.focus_group_result()}}. The
+returned object is separate and has no model configurations or runners.}
 
 \item{speaker_col}{Character. Name of the column holding the speaker id.
 Default "speaker". For a data frame only.}
@@ -38,76 +37,66 @@ moderator. When \code{NULL}, an \code{is_moderator} column or the exact aliases
 described above are used.}
 
 \item{personas}{\code{NULL}, or a character vector of personas named by
-speaker id, which replace the placeholder or recorded persona of those
-speakers; a speaker a continued session lets speak needs one.}
+speaker id. These replace the placeholder or recorded personas of those
+speakers. A speaker needs a persona to speak in a continued session.}
 }
 \value{
 A \link{FocusGroup} object with a populated \code{conversation_log}.
 }
 \description{
-Turns a transcript that the package did not generate -- a human focus group,
-a transcript exported from other software, or a saved CSV -- or a session
-file the package wrote into a \link{FocusGroup} object whose
-\code{conversation_log} holds the turns. The
-returned object supports the analysis methods (\code{analyze()},
-\code{analyze_participation_balance()}, \code{analyze_topics()}, \code{analyze_tfidf()},
-\code{analyze_readability()}, \code{analyze_themes()}), the plotting methods,
-\code{\link[=analyze_focus_group]{analyze_focus_group()}}, \code{\link[=fg_turns]{fg_turns()}}, and \code{\link[=summarize_focus_group]{summarize_focus_group()}}, and
-it can be continued with \code{\link[=run_focus_group_arms]{run_focus_group_arms()}}. No model call is made:
-importing and the descriptive analyses run offline, and only the
-model-dependent methods (\code{analyze_themes()}, \code{summarize()}) contact a
-provider when you call them.
+\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} reads a transcript or session into
+a \link{FocusGroup} object. Its \code{conversation_log} holds the turns in order.
+Import and descriptive analysis run offline. Supply a model configuration
+for \code{\link[=summarize_focus_group]{summarize_focus_group()}} or to continue a discussion with
+\code{\link[=run_focus_group_arms]{run_focus_group_arms()}}.
 }
 \details{
-One lightweight agent is created per speaker so that speaker-aware methods
-have a roster to report on. Unless \code{personas} or the file gives one, an
-agent carries a placeholder persona, and a session cannot be continued
-while a participant has it. Set \code{moderator_id} when the
-transcript identifies the moderator. When it is \code{NULL} and \code{data} has no
-\code{is_moderator} column, the moderator is the speaker whose id, ignoring case
-and surrounding spaces, is exactly one of "mod", "moderator",
-"facilitator", or "interviewer"; an id such as "Moderator 1" or "Modesto"
-does not match, and two matching speakers are an error. When no speaker is
-the moderator, a non-speaking "MOD" agent is added so the object is
-complete, a message says so, and every speaker is analyzed as a
-participant. Rows whose speaker is missing or blank are dropped with a
-warning; rows with speaker "System" are kept in the log but excluded from
-analyses, matching how the simulator treats its own roster message.
+The function creates one lightweight agent per speaker for the roster used
+by speaker-aware methods. An agent has a placeholder persona unless
+\code{personas} or the file supplies one. A session cannot continue while a
+participant has a placeholder persona.
 
-Columns that a transcript exported by this package carries are kept when
-\code{data} has them, so a saved transcript can be read back without losing its
-record: \code{message_id}, \code{round}, \code{item}, \code{is_moderator}, \code{phase},
-\code{response_id}, \code{finish_reason}, \code{sent_tokens}, \code{rec_tokens},
-\code{total_tokens}, \code{duration_s}, \code{provider}, \code{model}, \code{timestamp}, and the
-list-column \code{metadata}. A field that is absent takes these values: messages are
-numbered in order, \code{is_moderator} follows the moderator found as described
-above, \code{round} counts the moderator's turns (0 throughout when there is no
-moderator), \code{item} starts a new guide item at each moderator turn (0
-before the first and for "System" rows), \code{phase} is \code{"imported"},
-\code{metadata} is an empty list, and the
-other fields are \code{NA}. In particular, token counts that the transcript does
-not supply are unknown (\code{NA}), not zero, and importing adds no model calls
-to the object's usage counters.
+Set \code{moderator_id} when the transcript identifies the moderator. If it is
+\code{NULL} and \code{data} has no \code{is_moderator} column, the function identifies
+the moderator by speaker ID. The ID must be exactly "mod", "moderator",
+"facilitator", or "interviewer", ignoring case and surrounding spaces.
+IDs such as "Moderator 1" and "Modesto" do not match. Two matching speakers
+are an error. If no speaker is the moderator, the function adds a
+non-speaking "MOD" agent and reports this in a message. All speakers are
+then analyzed as participants. Rows with a missing or blank speaker are
+dropped with a warning. Rows with speaker "System" stay in the log but are
+excluded from analyses, as is the simulator's own roster message.
 
-The speakers keep their labels: the object's \code{handles} are the speaker
-ids, as with \code{handles = "ids"} in \link{FocusGroup}, and every message's
-\code{handle} is its speaker id. A \code{handle} column in \code{data} is not read.
+The reader keeps supplied message IDs, rounds and guide item numbers.
+It also reads \code{is_moderator}, \code{phase}, \code{response_id}, \code{finish_reason},
+\code{sent_tokens}, \code{rec_tokens}, \code{total_tokens}, \code{duration_s}, \code{provider},
+\code{model}, \code{timestamp} and the list-column \code{metadata}.
+
+The reader gives messages IDs starting at 1 if you omit \code{message_id}.
+It infers the moderator as described above. By default each moderator
+turn starts a round. Each moderator line except an injection or a call on
+a silent participant starts a guide item. Rounds and items start at zero
+before the first moderator line. The default
+phase is \code{"imported"}. Metadata defaults to an empty list and the other
+fields to \code{NA}. Import adds no model calls.
+
+For data frames, speaker IDs serve as handles. The reader ignores
+a separate \code{handle} column. Session files can specify handles.
 
 Supplied fields are checked rather than coerced. \code{message_id} must hold
-distinct positive whole numbers increasing down the rows; \code{round}, \code{item}, and the
-token counts nonnegative whole numbers; \code{duration_s} nonnegative numbers;
-and \code{metadata} lists or \code{NULL}. Numbers stored as text are accepted, and
-\code{NA} is allowed except in \code{message_id}. A value that fails these checks is
-an error naming the column and its rows.
+distinct positive whole numbers increasing down the rows; \code{round},
+\code{item}, and the token counts nonnegative whole numbers; \code{duration_s}
+nonnegative numbers; and \code{metadata} lists or \code{NULL}. Numbers stored as
+text are accepted, and \code{NA} is allowed except in \code{message_id}. A value
+that fails these checks is an error naming the column and its rows.
 
 An \code{is_moderator} column must hold \code{TRUE} or \code{FALSE} in every row, as
-logical values or as the text "TRUE" and "FALSE"; it must give each speaker
-a single role and mark at most one
-speaker; it must agree with \code{moderator_id} when both are given. A column
-that marks no speaker means the transcript has no moderator, and the
-aliases are not consulted. "System" cannot be the moderator. If a
-participant is already named "MOD", the placeholder moderator is named
-"MOD_2", or the next free suffix.
+logical values or as the text "TRUE" and "FALSE". It must give each
+speaker a single role, mark at most one speaker, and agree with
+\code{moderator_id} when both are given. A column that marks no speaker means
+the transcript has no moderator, and the aliases are not consulted.
+"System" cannot be the moderator. If a participant is already named "MOD",
+the placeholder moderator is named "MOD_2", or the next free suffix.
 
 Timestamps may be date-times, dates, numbers of seconds since 1970-01-01
 UTC, or ISO 8601 text such as "2026-03-01", "2026-03-01 14:30:00", or
@@ -120,52 +109,52 @@ all timestamps are stored in UTC. A timestamp that cannot be read becomes
 A session file has one JSON object per line, each with a \code{type}; the file
 \code{system.file("fg-session-spec.md", package = "FocusGroup")} describes the
 format for a person or a language model converting a transcript.
-\code{\link[=format.focus_group_result]{format.focus_group_result()}} writes the file of a result, which this
-function reads back with every setting and record: the roster with
-personas, styles, and handles; the guide; the turn-taking rule and its
-parameters; the settings, such as the token limits, the call-on points,
-and the templates; the summary; and the routing, probe, injection, and
-call records. A result written and read back gives the same file when
-written again.
+\code{\link[=format.focus_group_result]{format.focus_group_result()}} writes the file of a result. This function
+reads it back with the roster, guide, turn-taking rule, and saved settings. It
+also reads the summary and the routing, probe, injection, and call
+records. The file does not contain the messages sent with each call.
 
-Only \code{message} lines with \code{speaker_id} and \code{text} are required. Every
-problem in a file (a line that is not JSON or not an object, an unknown
-line type or field, a value of the wrong type, a missing \code{text}, message
-ids that do not increase, two moderators, a speaker not declared when
-participants are, an item outside the guide, a negative token count, a
-file of one JSON value
-written over several lines) is reported at once, by an error of class
-\code{focusgroup_format_error} whose \code{problems} field is a data frame of
-\code{row} (the line), \code{field}, and \code{problem}. A field whose name starts with
-\code{x_} is one the format does not define: on a \code{session} or \code{item} line it
-is kept, without the prefix, in the metadata or the guide item, as
-\code{\link[=format.focus_group_result]{format.focus_group_result()}} writes such fields; on other lines it is
-ignored. A byte-order mark and Windows line endings are accepted.
-A path that is not a \code{.jsonl} file, such as a CSV or RDS file, is refused:
-read it into R first.
+The session line stores the template set name, its text and the persona
+rendering report when available. A custom flow cannot be rebuilt from its
+name. The reader warns and uses round robin for the analysis object.
+\code{records$info$flow_fallback} gives the recorded and substitute flows. The
+record cannot be continued.
+
+Only \code{message} lines with \code{speaker_id} and \code{text} are required. The reader
+groups errors from the same validation pass into a condition of class
+\code{focusgroup_format_error}. Its \code{problems} field is a data frame with
+\code{row} (the line), \code{field}, and \code{problem}. The format does not define
+fields whose names start with \code{x_}. On a \code{session} or \code{item} line, the
+reader keeps such fields without the prefix in the metadata or guide item,
+as \code{\link[=format.focus_group_result]{format.focus_group_result()}} writes them. The reader ignores extensions
+outside the session and guide. Version 2 adds typed session settings and
+response details. The reader accepts a byte-order mark and Windows line
+endings. The function refuses paths to files that are not \code{.jsonl}, such
+as CSV or RDS files. Read these files into R first.
 
 A file without \code{participant} lines takes its speakers from the messages,
 with the moderator found as for a data frame. A message injected from an
-outside voice (\code{metadata$injected}) never makes its speaker a
-participant. A file that records no run, such as a converted human
-transcript, is read with these defaults: each moderator line becomes a
-guide item delivered as written, a \code{generic_discussion} item when a
-participant replies to it, a \code{transition} when none does, and the
-\code{closing} when it is the last line and unanswered; call-ons are off; the
-handles are the speaker ids; \code{max_participant_responses} is the longest
-run of participant turns between moderator lines; and the turn-taking
-rule is round robin, continuing from the last speaker. A moderator line
+outside voice (\code{metadata$injected}) never makes its speaker a participant.
+For a file that records no run, such as a converted human transcript, each
+moderator line becomes a guide item delivered as written. The item is
+\code{generic_discussion} when a participant replies, \code{transition} when none
+does, and \code{closing} when the last line has no reply. Call-ons are off,
+handles are speaker IDs, and \code{max_participant_responses} is the longest run
+of participant turns between moderator lines. The turn-taking rule is
+round robin, continuing from the last speaker. These settings govern a
+continuation. An imported transcript's record leaves unknown settings
+missing, and its report describes only the discussion. A moderator line
 that gives its \code{phase} gives its item that phase.
 
-The record of a run made by FocusGroup 0.5.5 or earlier, saved without its
-session object, has no \code{item} lines and no \code{flow_params}. Its guide is
-rebuilt from the moderator's recorded lines, one item per guide line with
-the phase that line records, and every item is marked verbatim: a line
-that was delivered verbatim gives the item's text, while for a line the
-moderator's model generated the guide text is unknown, so a warning (of
-class \code{focusgroup_guide_rebuilt}) names those items and says that a
-continuation delivers their lines as recorded. The failure rule of
-\code{"desire_based"} is read from the session line's \code{on_desire_failure}.
+A record saved without its session object from a run made by FocusGroup
+0.5.5 or earlier has no \code{item} lines or \code{flow_params}. The guide is rebuilt
+from the moderator's recorded lines, with one item per guide line and the
+phase recorded on that line. Every item is marked verbatim. If a line was
+delivered verbatim, it supplies the item's text. If the moderator's model
+generated a line, the guide text is unknown. A warning of class
+\code{focusgroup_guide_rebuilt} names these items and says that a continuation
+delivers their lines as recorded. The failure rule of \code{"desire_based"} is
+read from the session line's \code{on_desire_failure}.
 }
 
 \examples{

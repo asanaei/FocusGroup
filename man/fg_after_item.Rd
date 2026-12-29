@@ -18,30 +18,30 @@ fg_before_turn(t)
 An object of class \code{fg_point}.
 }
 \description{
-A point names a moment in a session at which a message can be injected or
-a probe asked. \code{fg_after_item(k)} is the moment just after the moderator's
-line for item \code{k} of the guide, before any participant answers it.
-\code{fg_before_turn(t)} is the moment just before the \code{t}-th participant turn
-of the session, counting from 1 across all questions, before the speaker
-of that turn is chosen. A probe may also be asked at \code{"start"}, before the
-moderator's first line, or at \code{"end"}, after the last message, the
-closing line included, and before the final summary. A probe or an
-injection may be placed at \code{"before_closing"}, after the last discussion
-item and the call-ons that follow it and before the closing line; in a
-guide without a closing item it comes just before \code{"end"}.
+A point names a moment in a session when a message can be injected or a
+probe asked. \code{fg_after_item(k)} is just after the moderator's line for item
+\code{k} of the guide, before any participant answers it. \code{fg_before_turn(t)}
+marks the point when the session is about to give participant turn \code{t}.
+The session counts these turns from 1 across all questions. A probe
+may also be asked at \code{"start"}, before the moderator's first line, or at
+\code{"end"}, after the last message, including the closing line, and before
+the final summary. A probe or an injection may be placed at
+\code{"before_closing"}, after the last discussion item and the call-ons that
+follow it and before the closing line. In a guide without a closing item,
+it comes just before \code{"end"}.
 }
 \details{
-Guide items are numbered in the order the session runs them: with
+Guide items are numbered in the order the session runs them. With
 \code{guide = c(Opening = 1, Icebreaker = 1, Engagement = 2, Exploration = 3, Closing = 1)}, item 4 is the second engagement question.
 
-Participant turns count every reply, those that answer the moderator's
-call-on lines among them (see \code{call_on_silent} in \code{\link[=run_focus_group]{run_focus_group()}}).
-When \code{fg_before_turn(t)} falls on the reply to a call-on line, it comes
-after that line. A custom turn-taking flow can end the discussion of an
-item by choosing no participant (\code{NULL}) or the moderator; that choice is
-not a turn and has no routing record. The point has then already come, so
-when call-ons follow, \code{fg_before_turn(t)} falls before the call-on line
-whose reply is turn \code{t}.
+Participant turns include replies to the moderator's call-on lines
+(see \code{call_on_silent} in \code{\link[=run_focus_group]{run_focus_group()}}). The session reaches
+\code{fg_before_turn(t)} before it asks the flow to choose a speaker, even if
+the flow chooses no participant (\code{NULL}) or the moderator. That choice
+ends the discussion of the item and has no routing record. The session
+visits each point once. If the session reaches the point while calling on
+a participant, it delivers the call-on line first and visits the point
+before the reply.
 }
 \examples{
 fg_after_item(4)

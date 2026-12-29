@@ -15,37 +15,39 @@ create_agents(
 )
 }
 \arguments{
-\item{n_participants}{Integer number of participants to create}
+\item{n_participants}{Integer number of participants to create.}
 
 \item{config}{An explicit \code{LLMR::llm_config} for all agents.}
 
-\item{demographics}{Optional data frame, one row per participant. When it,
-\code{survey_responses}, and \code{direct_persona_descriptions} are all NULL,
-participants are drawn from the bundled ANES 2024 records. Columns with
-value labels (class \code{haven_labelled}) are an error unless the personas
-are supplied: \code{\link[=create_agents_from_data]{create_agents_from_data()}} renders them, where this
-function would show their codes.}
+\item{demographics}{Optional data frame with one row per participant or
+list with one named record per participant. If
+\code{demographics}, \code{survey_responses}, and \code{direct_persona_descriptions}
+are all NULL, participants come from the 2024 American National Election
+Studies, a United States survey. The 100 bundled respondents were selected
+for diversity and do not represent population proportions. Only their
+demographics enter the default personas. Columns with value labels
+(class \code{haven_labelled}) cause an error unless personas are supplied.
+Use \code{\link[=create_agents_from_data]{create_agents_from_data()}} to show the labels in the personas.}
 
-\item{survey_responses}{Optional data frame of survey answers, one row per
-participant, with value labels treated as for \code{demographics}.}
+\item{survey_responses}{Optional survey answers in a data frame or list of
+records, as for \code{demographics}.}
 
-\item{direct_persona_descriptions}{Optional character vector of pre-rendered
-participant personas. When supplied, these descriptions are used directly
-and are recycled in order if necessary. Demographics and survey responses
-remain attached as raw reporting fields.}
+\item{direct_persona_descriptions}{Optional character vector of participant
+persona descriptions. The descriptions are used directly and recycled in
+order if needed. Demographics and survey responses remain attached as raw
+reporting fields.}
 
 \item{na_strings}{Character vector of regular expressions, matched ignoring
-case, that mark a text or factor value of \code{demographics} or
-\code{survey_responses} as a missing-data label, which the persona leaves
-out, by the rule described under Rendering answers in
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}: a value that matches and starts with a
-negative code or one of 90 and above ("-9. Refused", "[-8] Don't know",
-"97. Refused"), or one that says nothing but the matched wording
-("Refused to answer", "Don't know (VOL)"). Answers that use such words
-("I keep missing the bus", "2. Refused to take sides") are kept, and
-numbers are never read this way. Each value left out is recorded in the
-rendering report, with a message naming the fields. The default is
-\code{\link[=fg_default_na_strings]{fg_default_na_strings()}}; \code{character()} turns the screening off.}
+case. Text or factor values in data frame columns are
+left out of the persona if they match and start with a negative code or a
+code of 90 or above ("-9. Refused", "[-8] Don't know", "97. Refused"),
+or contain only the matched wording, as in "Refused to answer" or
+"Don't know (VOL)". Answers that use such words ("I keep missing the bus",
+"2. Refused to take sides") are kept. Numeric values are not screened
+this way. Each value left out is recorded in the rendering report, with a
+message naming the fields. See Rendering answers in
+\code{\link[=create_agents_from_survey]{create_agents_from_survey()}}. The default is \code{\link[=fg_default_na_strings]{fg_default_na_strings()}};
+\code{character()} turns screening off.}
 
 \item{.runner}{Optional function used instead of live model calls and stored
 on every agent.}

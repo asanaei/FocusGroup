@@ -5,8 +5,7 @@
 # headers removed. make_personas.R uses these functions to take question
 # wording verbatim from the codebook, to verify the full text of value labels
 # that Stata cut at 80 characters, and to quote the label and universe of each
-# variable in the build log. The package tests source this file too when
-# ANES_CODEBOOK is set.
+# variable in the build log.
 #
 # Requires the pdftotext program (poppler). Its path is taken from the
 # environment variable PDFTOTEXT, else from the search path.

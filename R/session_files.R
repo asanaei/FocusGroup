@@ -1,72 +1,71 @@
-# File: R/session_files.R
-# Purpose: The session file: a focus_group_result written as JSON Lines by
-# format(), and read back by focus_group_from_transcript().
-
 #' Write a Session as JSON Lines
 #'
-#' Returns the lines of a session file: one JSON object per line, each one
-#' row of a table of the result, so that `writeLines(format(result),
-#' "session.fg.jsonl")` saves the session and [focus_group_from_transcript()]
-#' reads it back.
+#' Returns a session file as JSON lines, with one object per line and one
+#' line per row of a result table. Use `writeLines(format(result),
+#' "session.fg.jsonl")` to save it and [focus_group_from_transcript()] to
+#' read it back.
 #'
-#' Each line has a `type`, and its other fields are the columns of the table
-#' it comes from:
+#' Each line has a `type`. Its other fields are columns of the table it
+#' comes from.
 #' \describe{
-#'   \item{`session`}{One line, first: the fields of `metadata` (topic,
+#'   \item{`session`}{One line, first, with the fields of `metadata` (topic,
 #'     purpose, the turn-taking rule and its parameters, the settings, the
-#'     status, the versions), with `summary` and `usage`, and `format` and
+#'     status, the versions, the template set and text, the context limit,
+#'     the token limits, the persona sources and the rendering report when
+#'     available), plus `summary` and `usage`, and `format` and
 #'     `version`, which name the file format. `metadata$handles` and
-#'     `metadata$guide` are written in the lines below. A field of
-#'     `metadata` the format does not define, such as a researcher's
-#'     `metadata$condition`, is written with the prefix `x_`
-#'     (`"x_condition"`), and the reader restores it under its name.}
-#'   \item{`participant`}{One line per row of `participants`, the moderator's
-#'     included.}
-#'   \item{`item`}{One line per guide item, in order: `item` (its number) and
-#'     the item's `phase`, `text`, and `verbatim`, where set; any other field
-#'     of the item, such as a `label`, with the prefix `x_`.}
+#'     `metadata$guide` appear in later lines. Fields of `metadata` that the
+#'     format does not define, such as a researcher's `metadata$condition`,
+#'     are written with the prefix `x_` (`"x_condition"`). The reader
+#'     restores their names.}
+#'   \item{`participant`}{One line per row of `participants`, including
+#'     the moderator's.}
+#'   \item{`item`}{One line per guide item, in order, with `item` (its
+#'     number) and the item's `phase`, `text`, and `verbatim`, where set.
+#'     Other item fields, such as a `label`, have the prefix `x_`.}
 #'   \item{`message`}{One line per row of `transcript`.}
 #'   \item{`routing`, `probe`, `injection`, `call`}{One line per row of
-#'     `routing`, `probes`, `injections`, and `calls`. A call line leaves out
-#'     `messages`, the messages the call sent, which grow with the square of
-#'     the session's length and are not needed to read or continue it.}
+#'     `routing`, `probes`, `injections`, and `calls`. A call line omits its
+#'     `messages` field. The transcript already records the discussion that
+#'     later calls can send again as context.
+#'     Version 2 defines the response details in [run_focus_group()]
+#'     and the additional session settings. Both versions keep `x_`
+#'     extensions on session and item lines only. A missing
+#'     adjustment table is unknown. An empty array records no changes.}
 #' }
 #'
-#' The writing is canonical, so that a file read back and written again is
-#' the same file. A missing value is `null`. A whole number stored as a
-#' double is written with a decimal point (`160.0`) and an integer without
-#' one, and every double is written with as many digits as it needs to be
-#' read back exactly. A named vector, such as the desire `scores` of a pick,
-#' is an object; `candidates` and `tied` are always arrays. An empty list
-#' is `{}`. Times are written in UTC to the microsecond
-#' (`"2026-10-24T14:30:00.25Z"`). Every character outside ASCII is written as
-#' a `\uXXXX` escape, so the file is plain ASCII.
+#' The writer uses a fixed order for the tables. Reading a short transcript
+#' can fill in missing fields, so writing it again can produce more lines.
+#' The writer omits extra table columns with a warning. A missing value is
+#' `null`. Doubles include a decimal point or exponent. The writer stores
+#' named vectors as objects. The `routing` table of [run_focus_group()] uses
+#' `pick` for the speaker selection number. Under `"desire_based"`, `scores`
+#' gives model ratings of how much each scored participant wants to speak.
+#' The `candidates` and `tied` fields are always arrays. An empty list is `{}`.
+#' The writer rounds times to the microsecond and writes them in UTC
+#' (`"2026-10-24T14:30:00.25Z"`). It writes characters outside ASCII as
+#' `\uXXXX` escapes.
 #'
-#' The file holds no model configuration and no runner, and so no key or
-#' endpoint from a configuration: `metadata` holds none, and the recorded
-#' call settings are the allowlisted model parameters. The message of a
-#' failed call is written as recorded, except that key-like values in it
-#' (the values of query parameters such as `key=`, bearer tokens, the
-#' values of `x-api-key:` and `api-key:` headers and of JSON fields such as
-#' `"api_key"`, `"apiKey"`, `"token"`, and `"secret"`, and strings of the
-#' forms of OpenAI, Groq, xAI, Hugging Face, and Google API keys) are
-#' replaced by `<redacted>`. [saveRDS()] of the result, by contrast,
-#' saves `focus_group`, which holds the configuration (and so any literal
-#' key or private endpoint in it) and the runner; set `result$focus_group <-
-#' NULL` first to save the record alone. [analyze_focus_group()] and the
-#' Studio rebuild the session object of such a result from its tables.
+#' The file omits configurations and runners. The writer masks common
+#' key formats in call errors and the session failure message. Treat the
+#' file as private because it can include raw replies, private probe answers
+#' and identifier values in `rendering_report$code`.
 #'
-#' For a result saved by FocusGroup 0.5.5 or earlier, the guide, the flow
-#' parameters, and the communication styles, which it lacks, are read from
-#' the fields of its `focus_group`, when it has one; without one,
-#' [focus_group_from_transcript()] rebuilds them from the record as its
-#' help page describes.
+#' [saveRDS()] keeps the configuration and runner inside `focus_group`,
+#' including any literal key or private endpoint. Set
+#' `result$focus_group <- NULL` first to save the tables alone.
+#' [analyze_focus_group()] and the studio can rebuild the session.
 #'
-#' `format()` of a [FocusGroup], such as one read by
-#' [focus_group_from_transcript()], gives the lines of its session file in
-#' the same way, from its log and records. A `focus_group_arms` object holds
-#' several sessions and has no one file: format an arm,
-#' `format(x$arms[["name"]])`, or the shared prefix, `format(x$prefix)`.
+#' Results saved by FocusGroup 0.5.5 or earlier lack the guide, flow
+#' parameters, and communication styles. These are read from `focus_group`
+#' when present. Otherwise, [focus_group_from_transcript()] rebuilds them
+#' from the record, as described in its help page.
+#'
+#' `format()` also returns the session file lines for a [FocusGroup], such as
+#' one read by [focus_group_from_transcript()], using its log and records.
+#' A `focus_group_arms` object holds several sessions and has no single file.
+#' Format an arm with `format(x$arms[["name"]])` or the shared prefix with
+#' `format(x$prefix)`.
 #'
 #' @param x A `focus_group_result`, or a [FocusGroup].
 #' @param ... Unused.
@@ -95,10 +94,10 @@
 #' @export
 format.focus_group_result <- function(x, ...) {
   meta <- x$metadata %||% list()
+  if (is.list(meta$branch)) meta$branch$prefix_hash <- NULL
   fg <- x$focus_group
   live <- inherits(fg, "FocusGroup")
-  # A result saved by 0.5.5 or earlier lacks these; the session object, when
-  # it has one, holds them as fields.
+  # Use the session object's fields when the result lacks its own records.
   if (!"guide" %in% names(meta) && live) meta$guide <- fg$question_script
   if (!"flow_params" %in% names(meta) && live) {
     meta$flow_params <- .fg_flow_params(fg$turn_taking_flow)
@@ -119,9 +118,10 @@ format.focus_group_result <- function(x, ...) {
   if (is.data.frame(x$calls) && is.character(x$calls$error)) {
     x$calls$error <- .fg_redact_secrets(x$calls$error)
   }
-  session <- c(list(type = "session", format = "fg-session", version = 1L),
+  version <- attr(x, "session_version", exact = TRUE) %||% 1L
+  session <- c(list(type = "session", format = "fg-session", version = version),
                .fg_mark_extra(meta[setdiff(names(meta), c("guide", "handles"))],
-                              "session"))
+                              "session", version))
   if (length(x$summary)) session["summary"] <- list(as.character(x$summary)[[1]])
   if (!is.null(x$usage)) session["usage"] <- list(x$usage)
   lines <- .fg_json_object(session)
@@ -144,16 +144,19 @@ format.focus_group_result <- function(x, ...) {
     .fg_table_lines("probe", x$probes, .fg_probes_data(list())),
     .fg_table_lines("injection", x$injections, .fg_injections_data(list())),
     .fg_table_lines("call", x$calls, .fg_calls_data(list())[
-      setdiff(names(.fg_calls_data(list())), "messages")]))
+      setdiff(names(.fg_calls_data(list())), "messages")], version))
   lines
 }
 
-# Fields of a `type` line that the format does not define, such as a
-# researcher's `metadata$condition` or a guide item's `label`, are written
-# with the prefix "x_", which the reader accepts and removes.
-.fg_mark_extra <- function(fields, type) {
+# A version 1 file can use these names for researcher data.
+.fg_v2_fields <- list(
+  session = c("template_set", "context_limit", "rendering_report", "persona_sources",
+              "checks", "group_id", "flow_fallback"),
+  call = names(.fg_unknown_response))
+
+.fg_mark_extra <- function(fields, type, version = 2L) {
   if (!length(fields)) return(fields)
-  extra <- !names(fields) %in% names(.fg_line_kinds(type))
+  extra <- !names(fields) %in% names(.fg_line_kinds(type, version))
   names(fields)[extra] <- paste0("x_", names(fields)[extra])
   fields
 }
@@ -206,15 +209,14 @@ format.focus_group_arms <- function(x, ...) {
   out
 }
 
-# One line per row of `table`, with the columns of `empty` in its order. A
-# column the table lacks, as in a result saved by an earlier version, is
-# written as missing.
-.fg_table_lines <- function(type, table, empty) {
+# Write each row using the columns and order of `empty`. Missing columns
+# get null values.
+.fg_table_lines <- function(type, table, empty, version = 2L) {
   if (!is.data.frame(table) || !nrow(table)) return(character())
+  if (type == "call" && version == 2L) replies <- .fg_responses(table)
   columns <- names(empty)
-  # Columns a user added to a result table, such as a coder's note, are not
-  # part of the record; say so rather than drop them unannounced.
-  # (The messages of each call are left out on purpose; see the help.)
+  # Report extra columns, such as a coder's notes. Request messages are
+  # excluded by the file format.
   added <- setdiff(names(table), c(columns, if (identical(type, "call")) "messages"))
   if (length(added)) {
     warning(sprintf(paste("Column(s) %s of the %s lines are not part of the session",
@@ -229,6 +231,7 @@ format.focus_group_arms <- function(x, ...) {
       } else if (is.list(empty[[column]])) NULL else empty[[column]][NA_integer_]
       fields[column] <- list(value)
     }
+    if (type == "call" && version == 2L) fields <- c(fields, replies[[i]][.fg_v2_fields$call])
     .fg_json_object(fields)
   }, character(1))
 }
@@ -452,7 +455,7 @@ format.focus_group_arms <- function(x, ...) {
 
 # The fields of each line type and how each is read. A table's columns are
 # read by their type in the result; the list columns by their content.
-.fg_line_kinds <- function(type) {
+.fg_line_kinds <- function(type, version) {
   from_table <- function(empty, lists = character()) {
     kinds <- vapply(names(empty), function(column) {
       x <- empty[[column]]
@@ -467,7 +470,7 @@ format.focus_group_arms <- function(x, ...) {
     }, character(1))
     kinds
   }
-  switch(type,
+  kinds <- switch(type,
     session = c(format = "string", version = "int", topic = "string", purpose = "string",
                 flow = "string", message_mode = "string", n_participants = "int",
                 estimated_calls = "int", provider = "string", model = "string",
@@ -479,7 +482,10 @@ format.focus_group_arms <- function(x, ...) {
                 disclosure = "string", versions = "strings_object", started = "time",
                 branch = "branch", call_on_silent = "call_on", call_on_text = "string",
                 final_summary = "bool", flow_params = "flow_params", summary = "string",
-                usage = "numbers_object"),
+                usage = "numbers_object", template_set = "string",
+                context_limit = "int", rendering_report = "rendering_report",
+                persona_sources = "object",
+                checks = "checks", group_id = "int", flow_fallback = "strings_object"),
     participant = from_table(.fg_participant_columns()),
     item = c(item = "int", phase = "string", text = "string", verbatim = "bool"),
     message = from_table(.fg_transcript_data(list())),
@@ -488,9 +494,12 @@ format.focus_group_arms <- function(x, ...) {
                            excluded = "named_strings", scores = "named_numbers")),
     probe = from_table(.fg_probes_data(list())),
     injection = from_table(.fg_injections_data(list())),
-    call = from_table(.fg_calls_data(list())[setdiff(names(.fg_calls_data(list())),
-                                                     "messages")]),
+    call = c(from_table(.fg_calls_data(list())[setdiff(names(.fg_calls_data(list())),
+                                                       "messages")]),
+             model_version = "string",
+             adjustments = "adjustments", reused = "bool"),
     NULL)
+  if (version == 2L) kinds else kinds[setdiff(names(kinds), .fg_v2_fields[[type]])]
 }
 
 .fg_line_types <- c("session", "participant", "item", "message", "routing", "probe",
@@ -676,10 +685,10 @@ format.focus_group_arms <- function(x, ...) {
         return(bad("must be an object"))
       }
       out <- list()
-      for (name in names(value)) {
+      for (name in setdiff(names(value), "prefix_hash")) {
         kind <- if (name %in% c("prefix_messages", "prefix_last_message_id", "prefix_calls")) {
           "int"
-        } else if (name %in% c("arm", "role", "point", "prefix_hash")) "string" else NA
+        } else if (name %in% c("arm", "role", "point")) "string" else NA
         if (is.na(kind)) return(bad(paste0("has an unknown element '", name, "'")))
         failed <- FALSE
         v <- .fg_read_field(value[[name]], kind, function(problem) {
@@ -731,6 +740,31 @@ format.focus_group_arms <- function(x, ...) {
           return(bad(paste0("has an unknown parameter '", name, "'"))))
       }
       out
+    },
+    checks = {
+      if (is.null(value)) return(NULL)
+      if (!is.list(value) || !all(vapply(value, is.list, logical(1)))) {
+        return(bad("must be an array of checks"))
+      }
+      .fg_json_decode(value)
+    },
+    adjustments = , rendering_report = {
+      changes <- kind == "adjustments"
+      if (is.null(value)) return(if (changes) NA else NULL)
+      columns <- if (changes) c("param", "action", "declared", "sent", "reason") else
+        setdiff(.fg_report_columns, c("issue", "flag"))
+      if (!is.list(value) || !is.null(names(value)) ||
+          !all(vapply(value, function(r) is.list(r) && setequal(names(r), columns),
+                      logical(1)))) {
+        return(bad(if (changes) "must be an array of request changes" else
+          "must be an array of persona report rows"))
+      }
+      fields <- lapply(columns, function(key) {
+        vapply(value, function(r) .fg_read_field(r[[key]], "string", bad) %||% NA_character_,
+               character(1))
+      })
+      names(fields) <- columns
+      if (changes) dplyr::as_tibble(fields) else as.data.frame(fields, stringsAsFactors = FALSE)
     },
     settings_table = {
       empty <- data.frame(call_type = character(), agent_id = character(),
@@ -800,6 +834,9 @@ format.focus_group_arms <- function(x, ...) {
       problems$add(i, "", paste0("is not valid JSON: ", substr(trimws(lines[[i]]), 1, 60)))
     }
   }
+  headers <- Filter(function(x) identical(x[["type"]], "session"), parsed)
+  declared <- if (length(headers)) headers[[1]][["version"]]
+  version <- if (is.numeric(declared) && isTRUE(declared == 2)) 2L else 1L
   out <- stats::setNames(rep(list(list()), length(.fg_line_types)), .fg_line_types)
   for (i in rows) {
     value <- parsed[[i]]
@@ -811,8 +848,8 @@ format.focus_group_arms <- function(x, ...) {
         paste(.fg_line_types, collapse = ", "), "."))
       next
     }
-    kinds <- .fg_line_kinds(type)
-    fields <- value[setdiff(names(value), "type")]
+    kinds <- .fg_line_kinds(type, version)
+    fields <- value[setdiff(names(value), c("type", if (type == "call") "declared_hash"))]
     unknown <- setdiff(names(fields), names(kinds))
     extra <- unknown[startsWith(unknown, "x_")]
     unknown <- unknown[!startsWith(unknown, "x_")]
@@ -904,9 +941,9 @@ format.focus_group_arms <- function(x, ...) {
     for (r in out$session[-1]) problems$add(r$.row, "type", "is a second session line.")
   }
   version <- if (length(out$session)) out$session[[1]][["version"]] else NA
-  if (isTRUE(version > 1L)) {
+  if (length(version) && !is.na(version) && !version %in% 1:2) {
     problems$add(out$session[[1]]$.row, "version", paste0(
-      "is ", version, "; this version of FocusGroup reads version 1."))
+      "is ", version, ". FocusGroup reads versions 1 and 2."))
   }
   mode <- if (length(out$session)) out$session[[1]][["message_mode"]] else NA
   if (!is.null(mode) && !is.na(mode) && !mode %in% c("roleflip", "flat")) {
@@ -1008,18 +1045,6 @@ format.focus_group_arms <- function(x, ...) {
   personas
 }
 
-# Give speakers the personas supplied for them.
-.fg_apply_personas <- function(fg, personas) {
-  if (is.null(personas)) return(fg)
-  unknown <- setdiff(names(personas), names(fg$agents))
-  if (length(unknown)) {
-    stop("`personas` names speakers who are not in the session: ",
-         paste(unknown, collapse = ", "), ".", call. = FALSE)
-  }
-  for (id in names(personas)) fg$agents[[id]]$persona_description <- unname(personas[[id]])
-  fg
-}
-
 # A fresh FocusGroup from the lines of a session file, parsed and checked.
 # Without participant lines the speakers are the roster; without item lines
 # each moderator line is an item of the guide, delivered as written. A file
@@ -1038,6 +1063,8 @@ format.focus_group_arms <- function(x, ...) {
   speaker <- vapply(msgs, function(r) r$speaker_id, character(1))
   md <- lapply(msgs, function(r) r$metadata %||% list())
   flagged <- vapply(msgs, function(r) isTRUE(r$is_moderator), logical(1))
+  roles_given <- all(vapply(msgs, function(r) !is.null(r$is_moderator) &&
+                              !is.na(r$is_moderator), logical(1)))
   as_turn <- vapply(md, function(m) isTRUE(m$as_turn), logical(1))
   voice <- vapply(md, function(m) isTRUE(m$injected), logical(1)) & !as_turn & !flagged
 
@@ -1050,7 +1077,7 @@ format.focus_group_arms <- function(x, ...) {
     is_mod <- vapply(roster, function(r) isTRUE(r$is_moderator) ||
                        identical(r$role, "moderator"), logical(1))
     mod <- if (any(is_mod)) ids[is_mod][[1]] else NA_character_
-    if (is.na(mod) && is.null(moderator_id)) {
+    if (is.na(mod) && is.null(moderator_id) && (!roles_given || any(flagged))) {
       # A roster that marks no moderator: the messages marked as the
       # moderator's, or a speaker named as one.
       marked <- unique(speaker[flagged])
@@ -1094,6 +1121,8 @@ format.focus_group_arms <- function(x, ...) {
       moderator_id
     } else if (length(marked)) {
       marked[[1]]
+    } else if (roles_given) {
+      NA_character_
     } else {
       found <- ids[tolower(trimws(ids)) %in% aliases]
       if (length(found) > 1L) {
@@ -1105,6 +1134,7 @@ format.focus_group_arms <- function(x, ...) {
   }
   if (identical(mod, "System")) problems$add(NA, "", "'System' cannot be the moderator.")
   problems$stop_if_any()
+  if (!length(ids)) stop("The transcript contains no speakers other than 'System'.", call. = FALSE)
   placeholder <- is.na(mod)
   if (placeholder) {
     mod <- "MOD"
@@ -1116,7 +1146,9 @@ format.focus_group_arms <- function(x, ...) {
     shown <- paste(utils::head(ids, 6L), collapse = ", ")
     if (length(ids) > 6L) shown <- paste0(shown, ", ...")
     message(sprintf(paste0(
-      "No speaker is marked or named as the moderator, so all %d speakers (%s) are ",
+      if (roles_given) "The `is_moderator` column marks no speaker as the moderator" else
+        "No speaker id is a moderator alias",
+      ", so all %d speakers (%s) are ",
       "read as participants and a non-speaking \"%s\" placeholder was added. Set ",
       "`moderator_id` to name the moderator."), length(ids), shown, mod))
   }
@@ -1145,23 +1177,19 @@ format.focus_group_arms <- function(x, ...) {
   has_item <- vapply(msgs, function(r) "item" %in% names(r), logical(1))
   if (!any(has_item)) {
     item <- as.integer(cumsum(guide_line))
-    if (!any(guide_line)) item <- rep(1L, n)
     item[speaker == "System"] <- 0L
   }
   # A message without an item, among messages with one, belongs to the item
   # before it.
-  for (j in which(is.na(item))) item[j] <- if (j == 1L) 0L else item[j - 1L]
+  for (j in which(!has_item & is.na(item))) item[j] <- if (j == 1L) 0L else item[j - 1L]
   item[speaker == "System" & !has_item] <- 0L
   has_round <- vapply(msgs, function(r) "round" %in% names(r), logical(1))
-  if (!any(has_round)) round <- item
-  for (j in which(is.na(round))) round[j] <- if (j == 1L) 0L else round[j - 1L]
+  if (!any(has_round)) round <- as.integer(cumsum(is_mod_msg))
+  for (j in which(!has_round & is.na(round))) round[j] <- if (j == 1L) 0L else round[j - 1L]
 
-  # The guide: the item lines, or one verbatim item for each moderator line.
-  # The phase of an item is that of its moderator line, as a recorded run
-  # gives it; a transcript without phases has them inferred. The record of
-  # a run made by FocusGroup 0.5.5 or earlier has no item lines, and the
-  # guide texts of its generated moderator lines are unknown: those items
-  # are delivered as recorded, with a warning.
+  # Without item records, each moderator line becomes a verbatim guide item.
+  # The reader warns when the file describes a run without its guide because
+  # the questions that prompted those moderator replies are unknown.
   the_topic <- topic %||% (if (given("topic")) session$topic) %||% .fg_placeholder_topic
   recorded_run <- length(parsed$session) > 0L &&
     any(c("versions", "started") %in% names(session))
@@ -1187,17 +1215,16 @@ format.focus_group_arms <- function(x, ...) {
           phase <- own_phase[[j]]
           if (recorded_run && !isTRUE(md[[j]]$verbatim)) unknown_text <<- c(unknown_text, k)
         }
-        list(phase = phase, text = msgs[[j]]$text, verbatim = TRUE)
+        list(phase = phase, text = msgs[[j]]$text, verbatim = nzchar(trimws(msgs[[j]]$text)))
       } else list(phase = phase)
     })
     if (!length(guide)) guide <- list(list(phase = "generic_discussion", text = the_topic))
     if (length(unknown_text)) {
       warning(structure(class = c("focusgroup_guide_rebuilt", "warning", "condition"),
         list(message = sprintf(paste(
-          "The record has no guide (files written by FocusGroup 0.5.5 and earlier",
-          "keep none), so guide item(s) %s are rebuilt from the moderator's recorded",
-          "lines, whose guide texts are unknown, and marked verbatim: a continuation",
-          "delivers those moderator lines as recorded instead of generating them."),
+          "The record has no guide. The reader uses the moderator's recorded lines",
+          "as verbatim text for guide item(s) %s. A continuation delivers those",
+          "lines as recorded."),
           paste(unknown_text, collapse = ", ")), call = NULL, items = unknown_text)))
     }
   }
@@ -1214,7 +1241,6 @@ format.focus_group_arms <- function(x, ...) {
   }
   problems$stop_if_any()
 
-  # The log.
   handle_of <- stats::setNames(ids, ids)
   for (r in roster) if (!is.null(r$handle) && !is.na(r$handle)) handle_of[[r$id]] <- r$handle
   if (!declared) {
@@ -1255,7 +1281,6 @@ format.focus_group_arms <- function(x, ...) {
          metadata = md[[j]])
   })
 
-  # The agents, with their personas and styles as recorded.
   line_of <- stats::setNames(roster, ids[seq_along(roster)])
   agents <- lapply(c(participant_ids, mod)[order(match(c(participant_ids, mod),
                                                        c(ids, mod)))], function(id) {
@@ -1265,34 +1290,46 @@ format.focus_group_arms <- function(x, ...) {
                                        nzchar(trimws(r$persona))) r$persona) %||%
       (if (placeholder && is_moderator) .fg_placeholder_moderator else
         .fg_placeholder_persona(id))
-    agent <- FGAgent$new(id = id, agent_details = list(
-      direct_persona_description = persona,
-      demographics = r$demographics %||% list(),
-      survey_responses = r$survey_responses %||% list()),
-      config = NULL, is_moderator = is_moderator)
-    agent$persona_description <- unname(persona)
-    style <- r$communication_style
-    if (!is.null(style) && !is.na(style)) agent$communication_style_instruction <- style
+    source <- session$persona_sources[[id]] %|NA|% NULL
+    if (!recorded_run || id %in% names(personas)) source <- list(kind = "direct")
+    report <- session$rendering_report
+    if (is.data.frame(report)) report <- report[report$agent_id == id, , drop = FALSE]
+    details <- .fg_persona_details(unname(persona), r$demographics %||% list(),
+                                  r$survey_responses %||% list(), is_moderator, source, report)
+    defaults <- get_default_prompt_templates()
+    style <- r$communication_style %|NA|%
+      (if (is_moderator) defaults$moderator_style else defaults$participant_style)
+    details$rendered <- list(description = unname(persona), style_instruction = style)
+    details$templates <- defaults
+    details$templates[names(session$prompt_templates)] <- session$prompt_templates
+    agent <- FGAgent$new(id, details, config = NULL, is_moderator = is_moderator)
     if (!is.null(r$role) && !is.na(r$role)) agent$role <- r$role
     agent
   })
   names(agents) <- vapply(agents, function(a) a$id, character(1))
+  if (is.data.frame(session$rendering_report)) {
+    attr(agents, "rendering_report") <- session$rendering_report
+  }
   unknown <- setdiff(names(personas), names(agents))
   if (length(unknown)) {
     stop("`personas` names speakers who are not in the session: ",
          paste(unknown, collapse = ", "), ".", call. = FALSE)
   }
 
-  # The settings: as recorded, or the defaults for a transcript.
   flow_name <- if (given("flow")) session$flow else "round_robin"
   flow_params <- session$flow_params %||% list()
-  # A session line written by FocusGroup 0.5.5 or earlier has no
-  # `flow_params` and gives the failure rule of "desire_based" on its own.
+  # Read the session's `on_desire_failure` field if `flow_params` is absent.
   if (!"flow_params" %in% names(session) && identical(flow_name, "desire_based") &&
       given("on_desire_failure")) {
     flow_params$on_desire_failure <- session$on_desire_failure
   }
   built_in <- flow_name %in% c("round_robin", "probabilistic", "desire_based")
+  if (!built_in) {
+    warning("The custom flow '", flow_name, "' cannot be reconstructed. The object uses ",
+            "round robin for analysis. The recorded flow is retained and cannot be continued.",
+            call. = FALSE)
+    session$flow_fallback <- list(recorded = flow_name, used = "round_robin")
+  }
   flow <- tryCatch(
     if (built_in) {
       create_conversation_flow(flow_name, agents, mod, flow_params = flow_params)
@@ -1315,18 +1352,17 @@ format.focus_group_arms <- function(x, ...) {
     FocusGroup$new(
       topic = the_topic,
       purpose = if (given("purpose")) session$purpose else
-        paste("Analyze an imported focus group transcript on:", the_topic),
+        replace_placeholders(get_default_prompt_templates()$imported_purpose, list(topic = the_topic)),
       agents = agents, moderator_id = mod, turn_taking_flow = flow,
       question_script = guide,
-      prompt_templates = session$prompt_templates %||% list(),
       max_tokens_config = limits,
+      context_limit = if (given("context_limit")) session$context_limit else .fg_prompt_window_tokens,
       max_participant_responses = if (given("max_participant_responses")) {
         session$max_participant_responses
       } else max(1L, longest),
       reasoning_effort = session$reasoning_effort,
       handles = if (all(handle_of == names(handle_of))) "ids" else handle_of,
-      call_on_silent = "none",
-      call_on_text = if (given("call_on_text")) session$call_on_text),
+      call_on_silent = "none"),
     focusgroup_handles_ids = function(m) invokeRestart("muffleMessage")),
     error = function(e) {
       problems$add(NA, "", conditionMessage(e))
@@ -1334,6 +1370,13 @@ format.focus_group_arms <- function(x, ...) {
     })
   problems$stop_if_any()
   if (!is.null(session$call_on_silent)) fg$call_on_silent <- session$call_on_silent
+  # Archived text is part of the record. Only a generation request
+  # needs to interpret the templates it uses.
+  if (length(session$prompt_templates)) {
+    fg$prompt_templates[names(session$prompt_templates)] <- session$prompt_templates
+  }
+  if (given("call_on_text")) fg$call_on_text <- session$call_on_text
+  fg$template_set <- if (given("template_set")) session$template_set else NA_character_
   fg$conversation_log <- log
   fg$message_mode <- if (given("message_mode")) session$message_mode
   if ("summary" %in% names(session)) fg$final_summary <- session$summary
@@ -1352,7 +1395,9 @@ format.focus_group_arms <- function(x, ...) {
   fg$records$routing <- strip(parsed$routing)
   fg$records$probes <- strip(parsed$probe)
   fg$records$injections <- strip(parsed$injection)
-  fg$records$calls <- strip(parsed$call)
+  fg$records$calls <- lapply(strip(parsed$call), function(call) {
+    c(call, .fg_unknown_response[setdiff(names(.fg_unknown_response), names(call))])
+  })
   # What the file records beyond the session object: the provenance of a
   # run, or, for a transcript that records none, the settings chosen for it.
   run <- recorded_run
@@ -1362,16 +1407,28 @@ format.focus_group_arms <- function(x, ...) {
     if (is.null(v)) NA_character_ else v
   }
   info <- list(
+    session_version = session[["version"]] %|NA|% 1L,
     started = session$started %||% as.POSIXct(NA_real_, origin = "1970-01-01", tz = "UTC"),
     versions = session$versions,
     message_mode = fg$message_mode,
     standing_rules = session$standing_rules,
+    template_set = fg$template_set,
+    prompt_templates = session$prompt_templates,
+    rendering_report = session$rendering_report,
+    context_limit = session$context_limit %||% NA_integer_,
+    max_tokens = session$max_tokens,
+    checks = session$checks,
+    flow_fallback = session$flow_fallback,
+    group_id = session$group_id,
     extra = session$.extra,
     disclosure = session$disclosure %||% NA_character_,
-    final_summary = session$final_summary %||% TRUE,
+    final_summary = if (recorded_run) session$final_summary %||% TRUE else session$final_summary %||% NA,
     branch = if (!is.null(branch)) branch[setdiff(names(branch), c("arm", "role"))],
     recorded = list(
-      flow = flow_name,
+      flow = if (given("flow")) flow_name else NA_character_,
+      has_sources = given("persona_sources"),
+      supplied = names(session)[vapply(names(session), given, logical(1))],
+      template_names = names(session$prompt_templates),
       n_participants = session$n_participants %||% length(participant_ids),
       estimated_calls = session$estimated_calls %||% NA_integer_,
       seed = session$seed %||% NA_integer_,
@@ -1391,6 +1448,33 @@ format.focus_group_arms <- function(x, ...) {
   }
   fg$records$info <- info
   fg
+}
+
+# Read only stored fields, without forcing promises or active bindings.
+.fg_saved_fields <- function(x, fields) {
+  if (is.null(x)) return(list())
+  if (!is.environment(x)) stop("Expected stored fields in a saved session.", call. = FALSE)
+  fields <- intersect(fields, ls(x, all.names = TRUE))
+  skip <- rlang::env_binding_are_active(x, fields) | rlang::env_binding_are_lazy(x, fields)
+  if (any(skip)) stop("The saved field ", fields[which(skip)[1]], " must hold data.", call. = FALSE)
+  mget(fields, envir = x, inherits = FALSE)
+}
+
+# Check nested values and attributes before reading any data fields.
+.fg_plain_data <- function(x, field = "record") {
+  if (!typeof(x) %in% c("NULL", "logical", "integer", "double", "character",
+                         "complex", "raw", "list") || isS4(x)) {
+    stop("The field ", field, " must contain plain data.", call. = FALSE)
+  }
+  for (a in attributes(x)) .fg_plain_data(a, field)
+  if (typeof(x) == "list") {
+    values <- unclass(x)
+    for (i in seq_along(values)) {
+      key <- names(values)[i]
+      part <- if (isTRUE(nzchar(key))) paste0("$", key) else paste0("[[", i, "]]")
+      .fg_plain_data(values[[i]], paste0(field, part))
+    }
+  }
 }
 
 # The session object of a result saved without one, for analysis: rebuilt
@@ -1432,7 +1516,23 @@ format.focus_group_arms <- function(x, ...) {
   }
   # A transcript read from a file records no run.
   if (identical(info$source, "transcript")) {
-    result$metadata <- result$metadata[setdiff(names(result$metadata), .fg_run_fields)]
+    # A working guide and rotation allow continuation. They do not
+    # describe how the people in an imported discussion took turns.
+    meta <- result$metadata[setdiff(names(result$metadata), .fg_run_fields)]
+    supplied <- rec$supplied
+    if (!"flow" %in% supplied) meta$flow <- NA_character_
+    if (!"purpose" %in% supplied) meta$purpose <- NA_character_
+    if (identical(fg$topic, .fg_placeholder_topic)) meta$topic <- NA_character_
+    if (!"context_limit" %in% supplied) meta$context_limit <- NA_integer_
+    if (!"max_participant_responses" %in% supplied) meta$max_participant_responses <- NA_integer_
+    if (!"final_summary" %in% supplied) meta$final_summary <- NA
+    if (!"call_on_text" %in% supplied) meta$call_on_text <- NA_character_
+    for (key in c("prompt_templates", "call_settings", "max_tokens", "flow_params",
+                  "call_on_silent", "checks", "persona_sources")) {
+      if (!key %in% supplied) meta[[key]] <- NULL
+    }
+    if (!"usage" %in% supplied) result$usage <- NULL
+    result$metadata <- meta
   }
   unconfigured <- vapply(fg$agents, function(a) is.null(a$config), logical(1))
   if (all(unconfigured) && length(rec)) {
@@ -1446,6 +1546,16 @@ format.focus_group_arms <- function(x, ...) {
     result$participants$provider[keep] <- rec$participants$provider[at[keep]]
     result$participants$model[keep] <- rec$participants$model[at[keep]]
   }
+  if (!is.null(rec$persona_sources)) result$metadata$persona_sources <- rec$persona_sources
+  # A record without a set name carries only the templates in its file.
+  if (isFALSE(rec$has_sources)) result$metadata$persona_sources <- NULL
+  if (!identical(info$source, "transcript") && isTRUE(is.na(fg$template_set)) && length(rec$template_names)) {
+    result$metadata$prompt_templates <- fg$prompt_templates[rec$template_names]
+    result$metadata[c("template_set", "rendering_report", "context_limit", "checks")] <- NULL
+  }
+  if (!is.null(info$flow_fallback)) result$metadata$flow_fallback <- info$flow_fallback
+  if (!is.null(info$group_id)) result$metadata$group_id <- info$group_id
+  if (identical(info$session_version, 1L)) result$metadata[.fg_v2_fields$session] <- NULL
   # Metadata fields the format does not define, as the file gave them.
   for (name in setdiff(names(info$extra), names(result$metadata))) {
     result$metadata[name] <- list(info$extra[[name]])

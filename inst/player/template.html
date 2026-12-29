@@ -5,10 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FocusGroup session</title>
 <!--
-  The session player of the FocusGroup package. fg_player() fills the data
-  block below with the session's records as JSON; this page loads nothing
-  else. Every text from the session is inserted with textContent; only
-  **bold** and *italics* are rendered.
+  The page reads session records from the embedded JSON. It inserts replies
+  as text and displays **bold** and *italics* using elements it creates.
 -->
 <style>
   :root { --bg: #f6f6f4; --ink: #1f1f1f; --muted: #5b5b5b; --line: #d8d8d8; --card: #ffffff; --mod: #6b6b6b; }
@@ -198,7 +196,6 @@
     return Number.isInteger(value) ? String(value) : value.toFixed(2);
   }
 
-  // The sidebar: one card per participant.
   var roster = document.getElementById("roster"), chat = document.getElementById("chat");
   roster.appendChild(make("div", "roster-label", "Participants"));
   var cards = {};

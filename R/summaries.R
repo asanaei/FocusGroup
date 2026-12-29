@@ -1,10 +1,3 @@
-# File: R/summaries.R
-# Purpose: Summaries of a discussion by participant, guide item,
-# disagreement, trajectory, turn, or whole session, at several lengths. The
-# model returns claims as JSON; each claim is checked against the transcript
-# before any prose is rendered from it. fg_turns() is the deterministic turn
-# table the summaries read.
-
 .fg_summary_by <- c("participant", "item", "disagreements", "trajectory",
                     "turn", "session")
 .fg_summary_levels <- c("headline", "brief", "detailed")
@@ -34,89 +27,95 @@
               detailed = "longer, with quotes"),
   turn = c(headline = "20 words per turn", brief = "40 words per turn",
            detailed = "a quote and an act code per turn"))
-.fg_finish_truncated <- c("length", "max_tokens", "max_output_tokens")
 
 #' Summarize a Discussion by Participant, Item, Disagreement, Trajectory,
 #' Turn, or Session
 #'
-#' Summarizes a finished or imported discussion with a model, in one of six
-#' units and at one or more lengths. The model is asked for claims as JSON:
-#' each claim states one point, its status, the messages that support it, and
-#' any words quoted from them. Every claim is checked against the transcript
-#' before it is used, and the prose of the summary is rendered from the claims
-#' that pass. No message is added to the session and no agent sees the
-#' summary.
+#' Summarizes a finished or imported discussion with a model, using one of
+#' six units and one or more lengths. The model is asked for claims as JSON.
+#' Each claim states one point, its status, the messages that support it,
+#' and any words quoted from them. The function checks every claim against
+#' the transcript and writes the summary from those that pass. It adds no
+#' message to the session, and no agent sees the summary.
 #'
 #' @section Units:
 #' \describe{
-#'   \item{`"participant"`}{One call per participant: positions and reasons,
-#'     changes of position, reactions to others, and guide items not
-#'     addressed. A participant with no turns gets a row with `n_turns = 0`
-#'     and no call.}
+#'   \item{`"participant"`}{One call per participant. It covers positions
+#'     and reasons, changes of position, reactions to others, and guide
+#'     items not addressed. A participant with no turns gets a row with
+#'     `n_turns = 0` and no call.}
 #'   \item{`"item"`}{One call per guide item with participant turns, sending
-#'     only that item's messages: positions and their holders, agreement and
-#'     disagreement. Who spoke, and how often, is counted in code and given to
-#'     the model.}
-#'   \item{`"disagreements"`}{One call per session: one entry per
-#'     disagreement or position held by one participant alone, with its
-#'     holders, its messages, and how it ended (a concession, the moderator
-#'     moving on, or unresolved).}
-#'   \item{`"trajectory"`}{One call per session. The stages are fixed by the
-#'     package: thirds of the participant turns at `"headline"`, one stage
-#'     per guide item at `"brief"` and `"detailed"`.}
-#'   \item{`"turn"`}{One call per guide item (an item without participant
-#'     turns joins the next one): a gist of every message, with an act code at
-#'     `"detailed"`.}
-#'   \item{`"session"`}{One call per session for the whole group.}
+#'     only that item's messages. It covers positions and their holders,
+#'     agreement and disagreement. The function counts who spoke and how
+#'     often, and gives the counts to the model.}
+#'   \item{`"disagreements"`}{One call per session with participant turns.
+#'     Each disagreement or position held by one participant alone has an
+#'     entry with its holders,
+#'     its messages, and how it ended (a concession, the moderator moving on,
+#'     or unresolved).}
+#'   \item{`"trajectory"`}{One call per session with participant turns.
+#'     The function divides the participant turns into up to three stages
+#'     for `"headline"`. It uses one stage per item with participant turns
+#'     for `"brief"` and `"detailed"`.}
+#'   \item{`"turn"`}{One call per item with participant turns. Other
+#'     messages join the next such item or the last one at the end.
+#'     A segment with only moderator lines gets one call. Each message
+#'     gets a gist and, at `"detailed"`, an act code.}
+#'   \item{`"session"`}{One call for the whole group when the session has
+#'     participant turns.}
 #' }
-#' For a `focus_group_arms` object the shared prefix is summarized once and
-#' each arm from the branch point on; an arm's call sees only the messages
-#' after the branch.
+#' For a `focus_group_arms` object, the shared prefix is summarized once and
+#' each arm from the branch point on. An arm's call sees only the messages
+#' after the branch. With several groups, segment names begin with the group
+#' number and a period. The tables also give `group_id`.
 #'
 #' @section Lengths:
 #' `compression` names the lengths: `"headline"` (one sentence per unit, 20
 #' words per turn), `"brief"` (a paragraph of about 100 to 120 words; 40 words
-#' per turn), and `"detailed"` (longer, with quotes). All the lengths asked for
-#' come back in one call per unit, as lists of claims drawn from one set, so
-#' they agree with each other. The word budgets are recorded beside each
-#' summary; they are not enforced.
+#' per turn), and `"detailed"` (longer, with quotes). Each reply draws all
+#' requested lengths from a shared set of claims. Word counts are targets.
+#' The function records the budget beside each summary.
 #'
 #' @section What the model sees:
-#' The transcript, with each message's id and its speaker's handle, the label
-#' the agents saw. No user ID labels a speaker: a speaker whose handle is its
-#' user ID (an imported transcript, `handles = "ids"`, or a session made
-#' before handles existed) is shown as `P1`, `P2`, ... in roster order, unless
-#' that ID already has this form or another voice uses it, and the moderator
-#' as `Moderator`. The messages themselves are sent as recorded: the speakers
-#' wrote them under the handles they saw, and a name in them ("Ana, why
-#' evenings?", "Will the library stay open in May?") is left as written.
-#' Personas are never sent, nor is the System roster row.
-#' Injected messages are marked as injected, and those shown to participants
-#' only are marked as such. Private probe answers are sent only with
+#' The model sees each message with its ID and a speaker label. The function
+#' keeps any handle that differs from the speaker's ID. It also keeps a
+#' participant's ID if it has the form `P` followed by digits and the
+#' participant has no separate handle. It labels a moderator with no
+#' separate handle `Moderator`. It assigns the remaining participants `P1`,
+#' `P2`, and so on in roster order, skipping labels in use by other speakers,
+#' including senders of injected messages. The function stops if two speakers
+#' would keep the same label. Messages are sent as recorded.
+#' Speakers wrote them under the handles they saw, and names in them
+#' ("Ana, why evenings?", "Will the library stay open in May?") are left as
+#' written. Personas and the System roster row are never sent. Injected
+#' messages are marked as injected, and those shown to participants only are
+#' marked as such. Private probe answers are sent only with
 #' `include_probes = TRUE`, as a separate block with ids `Q1`, `Q2`, ...
 #'
 #' @section Checks:
-#' Each reply is checked in code, with no model involved. The JSON must parse
-#' (the reply is the first complete JSON object with a `claims` field, in a
-#' code block or in the text; only the final answer counts, so reasoning a
-#' model writes into its reply is ignored) and the reply must not have been
-#' cut off at the token limit. Every message a claim cites must exist, lie
-#' within the unit, and not be the System row. The messages given as evidence
-#' must be by the speakers the claim names, and a claim other than
-#' `"not_stated"` must cite at least one message by each speaker it names.
+#' The function checks each reply without using a model. The JSON must parse.
+#' The function uses the first complete JSON object with a `claims` field
+#' in a code block or in the text. It uses only the final answer and ignores
+#' reasoning in the reply. The reply must not be cut off at the token limit.
+#' A claim must cite existing messages from its unit and skip the System row.
+#' A trajectory claim can cite context or the earlier part of a change from
+#' outside its stage. Evidence must come from the speakers the claim names.
+#' A claim other than `"not_stated"` needs evidence from each speaker it names.
+#' With `include_probes = TRUE`, a private answer can supply evidence.
+#' Check whether the interpretation fits the cited words.
 #'
-#' A quote must appear in the text of the cited message,
-#' ignoring only differences of case, whitespace, and quotation marks (and,
-#' for Persian, the zero-width non-joiner and the Arabic forms of yeh and
-#' kaf). It must have at least 3 words and start and end on word boundaries,
-#' an apostrophe or hyphen between letters counting as part of a word. The
-#' parts of a quote joined by `"..."` must appear in order in the same
-#' message, each with at least 2 words, and the words left out between them
-#' may not include a negation such as "not" or "n't". Words a claim puts in
-#' double quotation marks in its text must likewise appear in a message it
-#' cites as evidence.
+#' A quote must appear in a cited message or an included probe answer, ignoring
+#' differences of case, whitespace, and quotation marks (and, for Persian,
+#' the zero-width non-joiner and the Arabic forms of yeh and kaf). It must
+#' have at least 3 words and start and end on word boundaries. An apostrophe
+#' or hyphen between letters counts as part of a word. The parts of a quote
+#' joined by `"..."` must appear in order in the same source, each with at
+#' least 2 words. For English text in Latin script, the function rejects a
+#' quote that leaves out a negation such as "not" or "n't". Words a claim
+#' puts in double quotation marks must appear in a source it cites as evidence.
 #'
-#' A claim of change must cite two messages of one speaker, earlier first.
+#' A claim of change must cite at least two messages from one speaker in
+#' chronological order.
 #' Every handle of the form `P` and a number in a claim must be on the
 #' roster; a participant the text names must be among the claim's speakers
 #' or the speaker of a message it cites as context; any speaker the text
@@ -129,54 +128,52 @@
 #' `"not_stated"` may not name a participant with no message in the unit; a
 #' claim that a participant said nothing fails when that participant spoke;
 #' and a user ID or name the model was not shown, as a speaker's label or in
-#' the text of a message, may not appear. A claim that
-#' speaks for the whole group ("everyone", "all of them", "no one",
-#' "consensus", "unanimous", "the whole group", and similar wording) must cite
-#' a message from every participant who spoke on each item it cites. Unless
+#' the text of a message, may not appear. A claim that speaks for the whole
+#' group ("everyone", "all of them", "no one", "consensus", "unanimous",
+#' "the whole group", and similar wording) must cite a message from every
+#' participant who spoke on each item it cites. Unless
 #' `include_probes = TRUE`, no claim may share a run of 6 words with a probe
 #' answer that does not also occur in the transcript.
 #'
-#' Coverage is counted over the claims that pass: every participant, every
-#' participant who spoke on the item, every message, or every stage, as the
-#' unit requires, and every length asked for. A participant counts as covered
-#' only by a claim that reports what they said, with a message of theirs as
-#' evidence. The prose shows the status of a claim that is not `"stated"` at
-#' every length.
+#' The function counts coverage over the claims that pass, for every
+#' participant, every participant who spoke on the item, every message, or
+#' every stage, as the unit requires, and for every length requested. A
+#' participant counts as covered only by a claim that reports what they said,
+#' with a message of theirs as evidence. The prose shows the status of a
+#' claim that is not `"stated"` at every length.
 #'
-#' A reply that fails is sent back once, with each failure stated (for
-#' instance, that a quote is not in message 14, followed by the text of
-#' message 14); after a reply cut off at the token limit, the limit is
-#' doubled for the re-ask. If the second reply fails too, `on_fail =
-#' "error"` raises an error of class `focusgroup_summary_check_failure` with
-#' fields `checks` (the checks of both replies), `replies` (both raw
-#' replies), `segment`, `unit`, and `partial` (the summary of the units
-#' completed before it). `on_fail = "drop"` instead moves the failing claims
-#' to `rejected` and renders the summary from the rest, but still raises the
-#' error when a dropped claim reports a disagreement, a position held by one
-#' participant alone, or a change, or when the reply as a whole fails
-#' (invalid JSON, a cut-off reply, missing lengths, or coverage that the
-#' claims kept do not give).
+#' A failed evidence check triggers one request for a correction. An empty
+#' or cut-off reply gets a second attempt only with a cap, at twice that cap.
+#' A filtered reply or an unexpected tool call ends the attempts. If the
+#' checks still fail, `on_fail = "error"` raises
+#' `focusgroup_summary_check_failure`. Its fields include `checks` and
+#' `replies` for the attempts made, `segment`, `unit`, and `partial` (the
+#' summary of the units completed before it). With `on_fail = "drop"`, the
+#' function instead moves failing claims to `rejected` and writes the
+#' summary from the rest. It still raises the error when a dropped claim
+#' reports a disagreement, a position held by one participant alone, or a
+#' change, or when the reply as a whole fails (invalid JSON, a cut-off
+#' reply, missing lengths, or coverage that the claims kept do not give).
 #'
 #' @section Calls and structured output:
 #' Calls are made one at a time, with call types `"summary_<by>"`, and are
 #' recorded in the `calls` component of the result, never in the session's
-#' records; the random-number state is the same after the call as before.
-#' The estimate checked against `max_calls` counts one re-ask per unit, an
-#' upper bound. A unit whose prompt is longer than the prompt window (64,000
-#' estimated tokens, counting bytes for text outside ASCII) stops the run
-#' before any call, with an error of class
-#' `focusgroup_summary_input_too_long`; `by = "item"` sends one guide item at
-#' a time. The token limit is written into the field the configuration uses
-#' (`max_completion_tokens`, `max_output_tokens`, or `max_tokens`). When the
-#' installed LLMR provides [LLMR::enable_structured_output()], the request
-#' also carries the JSON schema of the reply, unless the configuration already
-#' sets a response format or is an Anthropic configuration with thinking
-#' enabled, which cannot take a forced tool call; set
-#' `options(focusgroup.summary_structured_output = FALSE)` for a model that
-#' rejects a schema. Otherwise the format is stated in the prompt alone.
-#' Either way every reply is validated locally. The schema and the mode are
-#' recorded in `metadata$structured_output`. No temperature or seed is set.
+#' records. The random-number state is the same after the call as before.
+#' The estimate checked against `max_calls` counts up to two calls per unit
+#' sent to the model. If a unit exceeds `context_limit`, the run stops before any
+#' call with a `focusgroup_summary_input_too_long` error. The package checks
+#' the reply against the transcript in every case. The function keeps a
+#' response format or tools supplied in `config`. Otherwise it asks LLMR to
+#' request structured output where available. Set
+#' `options(focusgroup.summary_structured_output = FALSE)` to use the prompt
+#' alone when `config` supplies neither a response format nor tools.
+#' The schema and mode are in `metadata$structured_output`.
 #'
+#' @param context_limit Estimated tokens allowed per unit. The estimate
+#'   counts four bytes per token and rounds up.
+#' @param language Language of the claims. For languages other than English
+#'   the checks for group wording, silence, and omitted negation are marked
+#'   "not applied". The same applies to text in a non-Latin script.
 #' @param x A `focus_group_result` from [run_focus_group()], a
 #'   `focus_group_arms` object from [run_focus_group_arms()], a
 #'   [FocusGroup], including one made by [focus_group_from_transcript()], or
@@ -193,10 +190,9 @@
 #' @param on_fail `"error"` or `"drop"`; see Checks.
 #' @param max_calls Maximum estimated model calls allowed without `confirm`.
 #' @param confirm Logical. Permit a run whose estimate exceeds `max_calls`.
-#' @param max_tokens Optional token limit for each reply. By default, the
-#'   configuration's own limit, or else 1000, 2000, or 3000 tokens for the
-#'   longest length asked for, with 120 more per message under `by = "turn"`
-#'   and 300 more per stage under `by = "trajectory"`.
+#' @param max_tokens Optional token limit for each reply. A limit in the
+#'   configuration takes precedence. An empty or cut-off reply gets one
+#'   retry at twice the limit if a limit was set. Otherwise the call fails.
 #' @param reasoning_effort Optional reasoning effort for every summary call,
 #'   one string, written over the configuration's setting.
 #' @param templates Optional named list of templates replacing the defaults
@@ -206,14 +202,14 @@
 #'   [get_default_prompt_templates()]). A unit template must contain
 #'   `\{\{transcript\}\}` and `\{\{format\}\}`, and `summary_reask` must
 #'   contain `\{\{failures\}\}`; a placeholder without a value is an error.
-#' @param verbose Logical. Print one line per call.
+#' @param verbose Logical. Print progress for each unit sent to the model.
 #' @param .runner Optional function used instead of live model calls. It
 #'   receives a data frame with `config` and `messages` list-columns and
 #'   returns the rows with at least `response_text`.
 #' @return A `focus_group_summary`, a list with:
 #' \describe{
 #'   \item{summaries}{One row per unit and length: `segment` (`"session"`,
-#'     or `"prefix"` and the arm names), `unit`, `level`, `text` (rendered
+#'     or `"prefix"` and the arm names), `by`, `unit`, `level`, `text` (rendered
 #'     from the claims kept; `NA` when there is none), `n_claims`, `words`,
 #'     `budget`, `n_turns`, `speaker_id` (the user ID, for participant and
 #'     turn units), and `note`.}
@@ -226,7 +222,7 @@
 #'     and `start` and `end`, character positions in the message text, with
 #'     `spans` giving each part of a quote joined by "...".}
 #'   \item{checks}{Every check run, one row per check, claim, and attempt,
-#'     with `passed` and, on failure, `detail`.}
+#'     with `passed` (`NA` if the check did not run) and `detail`.}
 #'   \item{rejected}{Claims dropped under `on_fail = "drop"`, with the
 #'     reasons.}
 #'   \item{calls}{One row per model call, in the format of the `calls`
@@ -235,8 +231,9 @@
 #'     model saw.}
 #'   \item{metadata}{`by`, `compression`, `include_probes`, `on_fail`,
 #'     `provider`, `model`, `settings`, `max_tokens`, `reasoning_effort`,
-#'     `structured_output`, `templates`, `handles` (user ID, handle, and the
-#'     label sent to the model), `segments`, `source_hash`, `units`,
+#'     `structured_output`, `templates`, `template_set`, `report_template`,
+#'     `context_limit`, `language`, `handles` (user ID, handle, and the
+#'     label sent to the model), `segments`, `units`,
 #'     `estimated_calls`, `max_calls`, `budgets`, `usage`, `versions`,
 #'     `created`, `complete`, and `failure`.}
 #' }
@@ -269,12 +266,13 @@
 #'          quotes = list(list(message_id = 3, speaker = "P2",
 #'                             text = "mornings are what retirees need")))
 #'   }
+#'   experiments$finish_reason <- "stop"
 #'   experiments$response_text <- as.character(jsonlite::toJSON(
 #'     list(claims = list(claim), levels = list(headline = list(1))),
 #'     auto_unbox = TRUE))
 #'   experiments
 #' }
-#' cfg <- LLMR::llm_config("openai", "gpt-4o-mini")
+#' cfg <- LLMR::llm_config("openai", "gpt-5.4-nano")
 #' out <- summarize_focus_group(fg, cfg, compression = "headline",
 #'                              .runner = scripted)
 #' out
@@ -287,7 +285,8 @@ summarize_focus_group <- function(x, config, by = "participant",
                                   max_calls = 30L, confirm = FALSE,
                                   max_tokens = NULL, reasoning_effort = NULL,
                                   templates = NULL, verbose = FALSE,
-                                  .runner = NULL) {
+                                  .runner = NULL, context_limit = 64000L,
+                                  language = "en") {
   if (missing(config)) config <- NULL
   .fg_validate_config(config)
   if (!is.character(by) || length(by) != 1L || is.na(by) ||
@@ -326,30 +325,46 @@ summarize_focus_group <- function(x, config, by = "participant",
   if (!is.null(.runner) && !is.function(.runner)) {
     stop("`.runner` must be `NULL` or a function.", call. = FALSE)
   }
-  used_templates <- .fg_summary_templates(templates)
+  context_limit <- .fg_positive_whole(context_limit, "context_limit")
+  .fg_check_string(language, "language")
+  session <- if (inherits(x, "focus_group_arms")) {
+    if (length(x$groups)) x$groups[[1]]$prefix else x$prefix
+  } else if (inherits(x, c("FocusGroup", "focus_group_result"))) x else {
+    branches <- .fg_branch_list(x)
+    branches$prefix %||% branches$arms[[1]]
+  }
+  saved <- if (inherits(session, "FocusGroup")) session$prompt_templates else
+    if (is.list(session)) session$metadata$prompt_templates
+  used_templates <- .fg_summary_templates(templates, saved)
+  selected <- paste0("summary_", by)
+  checks <- grep("^summary_failure_", names(used_templates), value = TRUE)
+  .fg_summary_templates(used_templates[c(selected, "summary_reask")])
+  .fg_templates(used_templates[c(checks, "summary_invalid_json", "summary_cut_off")])
+  call_config <- .fg_with_params(config, if (!is.null(reasoning_effort)) {
+    list(reasoning_effort = reasoning_effort)
+  }, max_tokens)
 
   source <- .fg_summary_source(x)
   plan <- .fg_summary_plan(source, by, levels, include_probes, used_templates,
-                           max_tokens, config)
+                           max_tokens, config, language)
   called <- Filter(function(u) isTRUE(u$call), plan)
 
   # The prompt window and the budget are checked before any call.
   for (unit in called) {
-    # Characters outside ASCII take more tokens; bytes bound them better.
     tokens <- max(estimate_tokens(unit$prompt), ceiling(nchar(unit$prompt, "bytes") / 4))
-    if (tokens > .fg_prompt_window_tokens) {
+    if (tokens > context_limit) {
       advice <- if (by %in% c("item", "turn")) {
         "A single guide item is too long to send; shorten the transcript before summarizing it."
       } else {
         "Use `by = \"item\"` to send one guide item at a time."
       }
       rlang::abort(sprintf(paste0(
-        "The prompt for %s is about %s tokens, longer than the prompt window ",
+        "The prompt for %s has an estimated %s tokens, above the context limit ",
         "of %s tokens. %s"), .fg_unit_name(unit),
-        format(tokens, big.mark = ","), format(.fg_prompt_window_tokens, big.mark = ","),
+        format(tokens, big.mark = ","), format(context_limit, big.mark = ","),
         advice), class = "focusgroup_summary_input_too_long",
         segment = unit$segment, unit = unit$key, tokens = tokens,
-        window = .fg_prompt_window_tokens)
+        window = context_limit)
     }
   }
   estimated_calls <- 2L * length(called)
@@ -362,8 +377,6 @@ summarize_focus_group <- function(x, config, by = "participant",
     )
   }
 
-  call_config <- .fg_with_params(config, if (is.null(reasoning_effort)) list() else
-    list(reasoning_effort = reasoning_effort))
   schema <- .fg_summary_schema(by, levels, include_probes)
   structured <- .fg_summary_structured(call_config, schema)
 
@@ -376,10 +389,13 @@ summarize_focus_group <- function(x, config, by = "participant",
     max_tokens = vapply(plan, function(u) as.numeric(u$max_tokens %||% NA_real_), numeric(1)),
     reasoning_effort = reasoning_effort,
     structured_output = list(mode = structured$mode, schema = schema),
-    templates = used_templates,
+    templates = used_templates, context_limit = context_limit, language = language,
+    report_template = saved$report_summary %||% get_default_prompt_templates()$report_summary,
+    template_set = if (!is.null(templates)) "custom" else
+      if (inherits(session, "FocusGroup")) session$template_set %|NA|% "default" else
+        session$metadata$template_set %||% "default",
     handles = source$handles,
     segments = vapply(source$segments, `[[`, character(1), "name"),
-    source_hash = source$hash,
     units = length(plan),
     estimated_calls = as.integer(estimated_calls),
     max_calls = as.integer(max_calls),
@@ -404,8 +420,7 @@ summarize_focus_group <- function(x, config, by = "participant",
                   length(called)))
     }
     run <- tryCatch(
-      .fg_summary_run_unit(unit, structured$config, .runner, store,
-                           used_templates$summary_reask),
+      .fg_summary_run_unit(unit, structured$config, .runner, store, used_templates),
       error = function(e) e)
     if (inherits(run, "error")) {
       rlang::abort(sprintf("The summary call for %s failed: %s", .fg_unit_name(unit),
@@ -417,6 +432,10 @@ summarize_focus_group <- function(x, config, by = "participant",
                    parent = run)
     }
     final <- run$attempts[[length(run$attempts)]]$verdict
+    if (anyNA(final$checks$passed)) {
+      warning("Some checks were not applied for ", .fg_unit_name(unit),
+              ". See the checks table.", call. = FALSE)
+    }
     if (!isTRUE(final$passed)) {
       dropped_kinds <- unique(unlist(lapply(final$claims, function(cl) {
         if (length(cl$failures)) cl$kind else NULL
@@ -432,7 +451,7 @@ summarize_focus_group <- function(x, config, by = "participant",
         } else ""
         shown <- utils::head(final$failures, 3L)
         rlang::abort(
-          sprintf("The summary of %s failed %d check(s) after a re-ask: %s%s%s",
+          sprintf("The summary of %s failed %d check(s): %s%s%s",
                   .fg_unit_name(unit), length(final$failures),
                   paste(shown, collapse = " "),
                   if (length(final$failures) > 3L) " ..." else "", reason),
@@ -456,16 +475,17 @@ summarize_focus_group <- function(x, config, by = "participant",
 
 #' Turn Table of a Discussion
 #'
-#' One row per logged message, in order, with what the records say about how
-#' the speaker came to have the floor. No model is called. The System roster
-#' row is left out.
+#' Returns one row per logged message, in order, with what the records say
+#' about how the speaker got the floor. It makes no model calls and leaves
+#' out the System roster row.
 #'
 #' `link` is `"addressed"` when the moderator's preceding line named the
 #' participant, `"called_on"` when the moderator called on a participant who
-#' had been silent, and otherwise `"sequence"`: the message simply follows the
-#' one before it, which says nothing about whom it answers. For the first two,
-#' `linked_message_id` is the moderator's line (the routing record's
-#' `trigger_message_id`); for `"sequence"`, the previous message.
+#' had been silent, and `"sequence"` otherwise. A sequence message follows
+#' the previous message; the link does not say whom it answers. For the first
+#' two, `linked_message_id` is the ID of the moderator's line (the routing
+#' record's `trigger_message_id`). For `"sequence"`, it is the previous
+#' message's ID.
 #'
 #' @param x A `focus_group_result`, a `focus_group_arms` object, a
 #'   [FocusGroup], or the list that `FocusGroup$run_arms()` returns, as for
@@ -476,7 +496,9 @@ summarize_focus_group <- function(x, config, by = "participant",
 #'   `injected`, `visibility` (`"shared"` or `"participants"`), `verbatim`,
 #'   `words`, `rule` (the routing rule that chose a participant turn),
 #'   `candidates` and `excluded` (list-columns from the routing record),
-#'   `trigger_message_id`, `link`, and `linked_message_id`.
+#'   `trigger_message_id`, `link`, and `linked_message_id`. With several
+#'   groups, the table also gives `group_id` and the segment includes the
+#'   group number.
 #'
 #'   Results made before guide items and handles were recorded take `item`
 #'   from `round` (or, for an imported transcript without rounds, start a new
@@ -504,6 +526,19 @@ fg_turns <- function(x) {
 # The sessions a summary reads: one segment for a single session, or the
 # shared prefix and each arm's continuation after the branch point.
 .fg_summary_source <- function(x) {
+  if (inherits(x, "focus_group_arms") && length(x$groups)) {
+    groups <- lapply(x$groups, .fg_summary_source)
+    segments <- list()
+    for (i in seq_along(groups)) {
+      for (s in groups[[i]]$segments) {
+        s$group_id <- i
+        s$source <- groups[[i]][c("transcript_ngrams", "probe_ngrams")]
+        s$name <- paste(i, s$name, sep = ".")
+        segments[[length(segments) + 1L]] <- s
+      }
+    }
+    return(list(segments = segments, handles = groups[[1]]$handles))
+  }
   branches <- if (!inherits(x, c("focus_group_arms", "focus_group_result", "FocusGroup"))) {
     .fg_branch_list(x)
   }
@@ -540,9 +575,7 @@ fg_turns <- function(x) {
       probes <- arm$probes[!is.na(arm$probes$arm) & arm$probes$arm == name, , drop = FALSE]
       segments[[length(segments) + 1L]] <- .fg_source_segment(
         arm, name, name, rows[rows > m], probes,
-        note = sprintf(paste0("These messages continue a discussion after message #%d. ",
-                              "The earlier messages are summarized separately."),
-                       as.integer(cut)))
+        note = as.integer(cut))
     }
     sessions <- c(list(prefix), unname(arm_sessions))
   } else if (inherits(x, c("focus_group_result", "FocusGroup"))) {
@@ -562,9 +595,6 @@ fg_turns <- function(x) {
   }))
   all_probes <- unlist(lapply(sessions, function(s) s$probes$answer))
   list(segments = segments, handles = handles,
-       hash = LLMR::llm_hash(lapply(segments, function(s) {
-         list(s$name, s$transcript$message_id, s$transcript$speaker_id, s$transcript$text)
-       })),
        transcript_ngrams = unique(unlist(lapply(all_messages$text, .fg_ngrams))),
        probe_ngrams = unique(unlist(lapply(all_probes[!is.na(all_probes)], .fg_ngrams))))
 }
@@ -592,17 +622,25 @@ fg_turns <- function(x) {
   if (is.null(names) || anyNA(names) || any(!nzchar(names)) || anyDuplicated(names)) {
     stop("Every arm must have a distinct, non-empty name.", call. = FALSE)
   }
-  branch <- lapply(c(if (!is.null(prefix)) list(prefix), arms), function(fg) {
-    fg$records$info$branch %||% list()
-  })
-  counts <- vapply(branch, function(b) as.numeric(b$prefix_messages %||% NA_real_), numeric(1))
-  hashes <- vapply(branch, function(b) as.character(b$prefix_hash %||% NA_character_),
-                   character(1))
-  if (anyNA(counts) || length(unique(counts)) != 1L || length(unique(hashes)) != 1L) {
+  sessions <- c(if (!is.null(prefix)) list(prefix), arms)
+  counts <- vapply(sessions, function(fg) {
+    fg$records$info$branch$prefix_messages %||% NA_real_
+  }, numeric(1))
+  m <- counts[[1]]
+  shared <- is.finite(m) && m >= 0 && m == floor(m) && !anyNA(counts) && all(counts == m)
+  if (shared) {
+    beginnings <- lapply(sessions, function(fg) {
+      lapply(utils::head(fg$conversation_log, m), function(msg) {
+        msg[c("message_id", "speaker_id", "text")]
+      })
+    })
+    shared <- all(lengths(beginnings) == m) && length(unique(beginnings)) == 1L
+  }
+  if (!shared) {
     stop("The arms do not record one shared prefix; pass the list that ",
          "FocusGroup$run_arms() returns.", call. = FALSE)
   }
-  list(prefix = prefix, arms = arms, prefix_messages = counts[[1]])
+  list(prefix = prefix, arms = arms, prefix_messages = m)
 }
 
 # The first `m` messages of a session read from an arm, with the probes asked
@@ -615,10 +653,8 @@ fg_turns <- function(x) {
   session
 }
 
-# One session's records, read through the record contract: the transcript
-# with `item` and `handle`, the roster with handles, routing with
-# `trigger_message_id`, and probes. Records made before these fields existed
-# fall back as the contract states.
+# Read the transcript and speaker labels for one session. Derive items and
+# handles when the transcript does not supply them.
 .fg_source_session <- function(x) {
   if (inherits(x, "FocusGroup")) {
     log <- x$conversation_log
@@ -894,6 +930,7 @@ fg_turns <- function(x) {
   out$trigger_message_id <- trigger
   out$link <- link
   out$linked_message_id <- ifelse(link == "sequence", previous, trigger)
+  if (!is.null(segment$group_id)) out$group_id <- rep(segment$group_id, nrow(out))
   out
 }
 
@@ -938,10 +975,12 @@ fg_turns <- function(x) {
 # participant with no turns, an item without participant turns) are kept so
 # that the summary reports them.
 .fg_summary_plan <- function(source, by, levels, include_probes, templates,
-                             max_tokens, config) {
+                             max_tokens, config, language = "en") {
   plan <- list()
   for (segment in source$segments) {
-    ctx <- .fg_summary_context(segment, source, include_probes)
+    ctx <- .fg_summary_context(segment, segment$source %||% source, include_probes)
+    ctx$english <- identical(tolower(language), "en")
+    ctx$templates <- templates
     msgs <- ctx$msgs
     is_turn <- msgs$role == "participant"
     base <- list(by = by, levels = levels, segment = segment$name, arm = segment$arm,
@@ -980,7 +1019,7 @@ fg_turns <- function(x) {
       unit <- c(base, unit)
       if (isTRUE(unit$call) && !length(unit$input)) unit$call <- FALSE
       if (isTRUE(unit$call)) {
-        unit$max_tokens <- .fg_summary_max_tokens(unit, max_tokens, config)
+        unit$max_tokens <- .fg_cap(.fg_with_params(config, max_tokens = max_tokens))
         unit$prompt <- .fg_summary_prompt(unit, segment, templates)
       }
       plan[[length(plan) + 1L]] <- unit
@@ -1029,7 +1068,7 @@ fg_turns <- function(x) {
   groups
 }
 
-# The stages of a trajectory, fixed in code: thirds of the participant turns
+# The stages of a trajectory use thirds of the participant turns
 # for "headline" (fewer stages when there are fewer than 3 turns), and one
 # stage per guide item with participant turns for "brief" and "detailed".
 # A message between participant turns belongs to the stage of the next turn,
@@ -1057,42 +1096,14 @@ fg_turns <- function(x) {
   if (identical(level, "headline")) stages$thirds else stages$items
 }
 
-# The token-limit fields a configuration may carry, in the order a provider
-# reads them; the summary writes its limit into those the configuration
-# uses, or into `max_tokens`.
-.fg_token_keys <- c("max_completion_tokens", "max_output_tokens", "max_tokens")
-
-.fg_token_key <- function(config) {
-  keys <- intersect(.fg_token_keys, names(config$model_params %||% list()))
-  if (length(keys)) keys else "max_tokens"
-}
-
-# The default token limit of a unit's reply. A thinking budget the
-# configuration sets is added, since the reply must fit after it.
-.fg_summary_max_tokens <- function(unit, max_tokens, config) {
-  if (!is.null(max_tokens)) return(as.integer(max_tokens))
-  configured <- config$model_params[[.fg_token_key(config)[1]]]
-  if (is.numeric(configured) && length(configured) == 1L && !is.na(configured)) {
-    return(as.integer(configured))
-  }
-  base <- c(headline = 1000L, brief = 2000L, detailed = 3000L)[[unit$levels[length(unit$levels)]]]
-  budget <- config$model_params$thinking_budget
-  if (is.numeric(budget) && length(budget) == 1L && !is.na(budget) && budget > 0) {
-    base <- base + as.integer(budget)
-  }
-  if (identical(unit$by, "turn")) base <- base + 120L * length(unit$chunk)
-  if (identical(unit$by, "trajectory")) {
-    base <- base + 300L * (length(unit$stages$thirds) + length(unit$stages$items))
-  }
-  as.integer(base)
-}
-
 # The transcript block of a prompt: one line per message with its id and
 # label, under a header for each guide item.
-.fg_summary_transcript <- function(ctx, ids, note = NULL) {
+.fg_summary_transcript <- function(ctx, ids, note, templates) {
   msgs <- ctx$msgs[ctx$msgs$message_id %in% ids, , drop = FALSE]
   lines <- character()
-  if (!is.null(note)) lines <- c(lines, note, "")
+  if (!is.null(note)) {
+    lines <- c(replace_placeholders(templates$summary_continuation, list(cut = note)), "")
+  }
   current <- NULL
   for (i in seq_len(nrow(msgs))) {
     m <- msgs[i, ]
@@ -1100,13 +1111,14 @@ fg_turns <- function(x) {
       phase <- m$phase
       phase <- if (is.na(phase) || phase %in% c("imported", "unknown", "")) "" else
         paste0(": ", gsub("_", " ", phase, fixed = TRUE))
-      lines <- c(lines, sprintf("-- Item %d%s --", m$item, phase))
+      lines <- c(lines, replace_placeholders(templates$summary_item_heading,
+                                             list(item = m$item, phase = phase)))
       current <- m$item
     }
     marks <- character()
     if (isTRUE(m$injected)) {
       marks <- c(marks, if (identical(m$visibility, "participants"))
-        "injected, shown to participants only" else "injected")
+        templates$summary_private else templates$summary_injected)
     }
     label <- if (length(marks)) sprintf("%s (%s)", m$label, paste(marks, collapse = "; ")) else
       m$label
@@ -1116,7 +1128,7 @@ fg_turns <- function(x) {
 }
 
 # Who took part, counted in code, for the prompt.
-.fg_summary_roster <- function(unit, segment) {
+.fg_summary_roster <- function(unit, segment, templates) {
   ctx <- unit$ctx
   msgs <- ctx$msgs[ctx$msgs$message_id %in% unit$input, , drop = FALSE]
   participants <- segment$roster$label[!segment$roster$is_moderator]
@@ -1124,123 +1136,91 @@ fg_turns <- function(x) {
   describe <- function(labels) {
     vapply(labels, function(l) {
       n <- count(l)
-      sprintf("%s (%s)", l, if (n == 0L) "no messages" else
-        if (n == 1L) "1 message" else paste(n, "messages"))
+      sprintf("%s (%s)", l, if (n == 0L) templates$summary_no_messages else
+        if (n == 1L) templates$summary_one_message else
+          replace_placeholders(templates$summary_messages, list(n = n)))
     }, character(1))
   }
   moderator <- segment$roster$label[segment$roster$is_moderator]
   others <- unique(msgs$label[msgs$role == "other"])
-  tail <- c(if (length(moderator)) sprintf("The moderator is %s.", moderator[1]),
-            if (length(others)) sprintf("Other voices: %s.", paste(others, collapse = ", ")))
+  line <- function(template, labels) {
+    replace_placeholders(template, list(speakers = paste(labels, collapse = ", ")))
+  }
+  tail <- c(if (length(moderator)) line(templates$summary_moderator, moderator[1]),
+            if (length(others)) line(templates$summary_other_voices, others))
   if (identical(unit$by, "item")) {
     spoke <- participants[vapply(participants, count, integer(1)) > 0L]
     silent <- setdiff(participants, spoke)
-    paste(c(sprintf("Spoke on this item: %s.", paste(describe(spoke), collapse = ", ")),
-            if (length(silent)) sprintf("Did not speak on this item: %s.",
-                                        paste(silent, collapse = ", ")),
-            tail), collapse = " ")
+    paste(c(line(templates$summary_spoke, describe(spoke)),
+            if (length(silent)) line(templates$summary_silent, silent), tail), collapse = " ")
   } else {
-    paste(c(sprintf("Participants: %s.", paste(describe(participants), collapse = ", ")),
-            tail), collapse = " ")
+    paste(c(line(templates$summary_participants, describe(participants)), tail), collapse = " ")
   }
 }
 
-.fg_summary_probes_block <- function(unit) {
+.fg_summary_probes_block <- function(unit, templates) {
   probes <- unit$ctx$probes
   if (!isTRUE(unit$include_probes) || !nrow(probes)) return("")
   lines <- vapply(seq_len(nrow(probes)), function(i) {
     after <- probes$after_message_id[i]
-    sprintf("[%s] %s, asked %s: \"%s\" Answer: %s", probes$key[i], probes$label[i],
-            if (is.na(after)) "before the discussion" else sprintf("after message #%d", after),
-            probes$question[i], probes$answer[i])
+    when <- if (is.na(after)) templates$summary_before else
+      replace_placeholders(templates$summary_after, list(id = after))
+    replace_placeholders(templates$summary_probe_line, list(
+      key = probes$key[i], label = probes$label[i], when = when,
+      question = probes$question[i], answer = probes$answer[i]))
   }, character(1))
-  paste0("\nPrivate probe answers. Each participant answered these questions alone: ",
-         "neither the other participants nor the moderator saw the answers, and they ",
-         "did not enter the discussion. Cite them only in \"probe_evidence\", by their ",
-         "ids, and say in the claim that the answer was private.\n",
-         paste(lines, collapse = "\n"), "\n")
+  replace_placeholders(templates$summary_probe_block, list(answers = paste(lines, collapse = "\n")))
 }
 
-.fg_summary_stages_text <- function(unit) {
+.fg_summary_stages_text <- function(unit, templates) {
   if (!identical(unit$by, "trajectory")) return("")
   describe <- function(stages) {
     vapply(names(stages), function(key) {
       ids <- stages[[key]]
-      sprintf("%s (messages #%d to #%d)", key, min(ids), max(ids))
+      span <- replace_placeholders(templates$summary_span, list(first = min(ids), last = max(ids)))
+      sprintf("%s (%s)", key, span)
     }, character(1))
   }
   parts <- character()
   if ("headline" %in% unit$levels) {
-    parts <- c(parts, sprintf("For the headline: %s.",
-                              paste(describe(unit$stages$thirds), collapse = ", ")))
+    parts <- replace_placeholders(templates$summary_thirds,
+      list(stages = paste(describe(unit$stages$thirds), collapse = ", ")))
   }
   if (any(c("brief", "detailed") %in% unit$levels)) {
-    parts <- c(parts, sprintf("For brief and detailed: %s.",
-                              paste(describe(unit$stages$items), collapse = ", ")))
+    parts <- c(parts, replace_placeholders(templates$summary_items,
+      list(stages = paste(describe(unit$stages$items), collapse = ", "))))
   }
   paste(parts, collapse = "\n")
 }
 
-.fg_summary_unit_text <- function(unit) {
-  switch(unit$by,
+.fg_summary_prompt <- function(unit, segment, templates) {
+  label <- switch(unit$by,
     participant = unit$key,
     item = unit$key,
-    turn = sprintf("messages #%d to #%d", min(unit$chunk), max(unit$chunk)),
-    if (identical(unit$segment, "session") || identical(unit$segment, "prefix"))
-      "the discussion" else sprintf("arm '%s' of the discussion", unit$segment))
-}
-
-.fg_summary_prompt <- function(unit, segment, templates) {
+    turn = replace_placeholders(templates$summary_span,
+      list(first = min(unit$chunk), last = max(unit$chunk))),
+    if (is.na(unit$arm)) templates$summary_discussion else
+      replace_placeholders(templates$summary_arm, list(arm = unit$arm)))
   values <- list(
-    topic = segment$topic %|NA|% "not recorded",
-    unit = .fg_summary_unit_text(unit),
-    roster = .fg_summary_roster(unit, segment),
-    transcript = .fg_summary_transcript(unit$ctx, unit$input, segment$note),
-    probes = .fg_summary_probes_block(unit),
-    stages = .fg_summary_stages_text(unit),
-    format = .fg_summary_format(unit))
+    topic = segment$topic %|NA|% templates$summary_missing_topic,
+    unit = label,
+    roster = .fg_summary_roster(unit, segment, templates),
+    transcript = .fg_summary_transcript(unit$ctx, unit$input, segment$note, templates),
+    probes = .fg_summary_probes_block(unit, templates),
+    stages = .fg_summary_stages_text(unit, templates),
+    format = .fg_summary_format(unit, templates))
   name <- paste0("summary_", unit$by)
-  .fg_render_template(templates[[name]], values, name)
+  replace_placeholders(templates[[name]], values, name)
 }
 
 # ---- Templates ------------------------------------------------------------------
 
-# Fill `{{key}}` placeholders in one pass. A placeholder without a value is
-# an error, and text inside the values, such as a transcript that contains
-# "{{topic}}", is never read for placeholders.
-.fg_render_template <- function(template, values, name = "template") {
-  if (!is.character(template) || length(template) != 1L || is.na(template)) {
-    stop("Template `", name, "` must be one string.", call. = FALSE)
-  }
-  odd <- regmatches(template, gregexpr("\\{\\{[^{}]*\\}\\}", template, perl = TRUE))[[1]]
-  odd <- odd[!grepl("^\\{\\{[A-Za-z0-9_]+\\}\\}$", odd)]
-  if (length(odd)) {
-    stop("Template `", name, "` has a malformed placeholder: ", odd[1], ".", call. = FALSE)
-  }
-  hits <- gregexpr("\\{\\{[A-Za-z0-9_]+\\}\\}", template, perl = TRUE)[[1]]
-  if (hits[1] == -1L) return(template)
-  starts <- as.integer(hits)
-  ends <- starts + attr(hits, "match.length") - 1L
-  keys <- substring(template, starts + 2L, ends - 2L)
-  missing <- unique(keys[vapply(keys, function(k) is.null(values[[k]]), logical(1))])
-  if (length(missing)) {
-    stop("Template `", name, "` uses ", paste0("{{", missing, "}}", collapse = ", "),
-         ", which has no value.", call. = FALSE)
-  }
-  pieces <- character(2L * length(keys) + 1L)
-  position <- 1L
-  for (i in seq_along(keys)) {
-    pieces[2L * i - 1L] <- substr(template, position, starts[i] - 1L)
-    pieces[2L * i] <- as.character(values[[keys[i]]])[1]
-    position <- ends[i] + 1L
-  }
-  pieces[length(pieces)] <- substr(template, position, nchar(template))
-  paste(pieces, collapse = "")
-}
-
 # The summary templates in use: the defaults, with any the caller replaced.
-.fg_summary_templates <- function(templates) {
-  defaults <- get_default_prompt_templates()[.fg_summary_template_names]
+.fg_summary_templates <- function(templates, saved = NULL) {
+  defaults <- get_default_prompt_templates()
+  defaults <- defaults[startsWith(names(defaults), "summary_")]
+  existing <- intersect(names(saved), names(defaults))
+  defaults[existing] <- saved[existing]
   if (is.null(templates)) return(defaults)
   if (is.character(templates)) templates <- as.list(templates)
   if (!is.list(templates) || !length(templates) || is.null(names(templates)) ||
@@ -1249,10 +1229,10 @@ fg_turns <- function(x) {
     stop("`templates` must be `NULL` or a list of strings named by template.",
          call. = FALSE)
   }
-  unknown <- setdiff(names(templates), .fg_summary_template_names)
+  unknown <- setdiff(names(templates), names(defaults))
   if (length(unknown)) {
     stop("Unknown summary template(s): ", paste(unknown, collapse = ", "),
-         ". The summary templates are ", paste(.fg_summary_template_names, collapse = ", "),
+         ". The summary templates are ", paste(names(defaults), collapse = ", "),
          ".", call. = FALSE)
   }
   for (name in names(templates)) {
@@ -1260,6 +1240,13 @@ fg_turns <- function(x) {
     if (!is.character(value) || length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
       stop("Template `", name, "` must be one non-empty string.", call. = FALSE)
     }
+    if (!name %in% .fg_summary_template_names) {
+      .fg_templates(templates[name])
+      next
+    }
+    keys <- if (name == "summary_reask") "failures" else
+      c("topic", "unit", "roster", "transcript", "probes", "stages", "format")
+    replace_placeholders(value, stats::setNames(as.list(keys), keys), name)
     required <- if (identical(name, "summary_reask")) "failures" else c("transcript", "format")
     absent <- required[!vapply(required, function(k) grepl(paste0("{{", k, "}}"), value,
                                                            fixed = TRUE), logical(1))]
@@ -1274,7 +1261,7 @@ fg_turns <- function(x) {
 # ---- The reply format -----------------------------------------------------------
 
 # The JSON instructions of a unit's prompt.
-.fg_summary_format <- function(unit) {
+.fg_summary_format <- function(unit, templates) {
   by <- unit$by
   levels <- unit$levels
   probes <- isTRUE(unit$include_probes)
@@ -1306,87 +1293,32 @@ fg_turns <- function(x) {
     if (length(extra)) paste0(", ", paste(extra, collapse = ", ")), "}\n  ],\n",
     "  \"levels\": ", level_example, "\n}")
   unit_rule <- switch(by,
-    participant = sprintf("\"%s\" in every claim.", unit$key),
-    item = sprintf("\"%s\" in every claim.", unit$key),
-    turn = "the id of the message the claim is about, as a string; every message shown needs at least one claim.",
-    trajectory = "the stage the claim is about, such as \"third_1\" or \"item_3\"; the stages are listed above.",
-    disagreements = "a key for the entry, \"D1\", \"D2\", and so on, one per disagreement or position held alone.",
-    session = "\"session\" in every claim.")
+    turn = templates$summary_turn_unit,
+    trajectory = templates$summary_trajectory_unit,
+    disagreements = templates$summary_entry_unit,
+    replace_placeholders(templates$summary_fixed_unit, list(key = unit$key)))
   kinds <- .fg_summary_kinds[[by]]
-  lines <- c(
-    "Reply with one JSON object and nothing else, in this shape (the values are examples):",
-    shape, "",
-    "Fields of each claim:",
-    "- \"id\": a whole number, different for each claim.",
-    paste("- \"unit\":", unit_rule),
-    paste0("- \"kind\": one of ", paste0("\"", kinds, "\"", collapse = ", "), ".",
-           switch(by,
-             disagreements = " \"disagreement\" names the participants on every side; \"minority\" a position held by one participant alone.",
-             item = " \"minority\" is a position held by one participant alone.",
-             session = " \"minority\" is a position held by one participant alone.",
-             "")),
-    "- \"text\": one sentence stating the claim, naming speakers by their labels.",
-    paste("- \"status\": \"stated\" when said outright; \"implied\" when it follows from what",
-          "was said but was not said outright; \"contradictory\" when the speaker's messages",
-          "conflict on it; \"not_stated\" when the transcript does not show it."),
-    if (identical(by, "turn")) "- \"speakers\": the label of the message's speaker." else
-      "- \"speakers\": the labels of the speakers whose words or positions the claim reports.",
-    paste0("- \"evidence\": ids of messages by those speakers that support the claim, at ",
-           "least one unless the status is \"not_stated\".",
-           if ("change" %in% kinds) paste(" A claim of kind \"change\" cites the earlier",
-                                          "message first and the later one second, both by",
-                                          "the same speaker.")),
-    paste("- \"context\": ids of other messages the claim refers to, such as the moderator's",
-          "question or the message replied to; [] when there are none."),
-    paste("- \"quotes\": words copied exactly from one cited message, at least 3 words, with",
-          "\"...\" where words are left out; \"speaker\" is the label of that message's",
-          "speaker; [] when there are none."),
-    if (probes) paste("- \"probe_evidence\": ids of private probe answers, such as \"Q2\", that",
-                      "support the claim; [] when there are none. A quote from a probe answer",
-                      "gives \"probe\": \"Q2\" and \"message_id\": null; a quote from a message",
-                      "gives \"probe\": null."),
-    if (identical(by, "turn")) {
+  quoted <- function(x) paste0("\"", x, "\"", collapse = ", ")
+  extra <- c(
+    if (probes) templates$summary_probe_evidence,
+    if (by == "turn") {
       if ("detailed" %in% levels) {
-        paste0("- \"act\": what the message does, one of ",
-               paste0("\"", .fg_summary_acts, "\"", collapse = ", "),
-               ". \"procedure\" is the moderator's management, such as a welcome or a transition.")
-      } else "- \"act\": null."
+        replace_placeholders(templates$summary_act, list(acts = quoted(.fg_summary_acts)))
+      } else templates$summary_no_act
     },
-    if (identical(by, "disagreements")) {
-      paste("- \"ending\": {\"how\": \"concession\", \"message_id\": 20} when a holder gave",
-            "ground in message 20; {\"how\": \"moved_on\", \"message_id\": 18} when the",
-            "moderator moved on in message 18; {\"how\": \"unresolved\", \"message_id\": null}",
-            "otherwise.")
-    },
-    "",
-    "\"levels\" gives, for each length, the ids of the claims to show, in order:",
-    vapply(levels, function(level) .fg_level_rule(by, level), character(1)))
-  paste(lines, collapse = "\n")
-}
-
-.fg_level_rule <- function(by, level) {
-  rule <- if (identical(by, "turn")) {
-    switch(level,
-      headline = "for each message, one claim of at most 20 words.",
-      brief = "for each message, the claims that make one or two sentences, at most 40 words.",
-      detailed = "for each message, the claims with a quote and an act code.")
-  } else if (identical(by, "trajectory")) {
-    switch(level,
-      headline = "at least one claim for each of the headline stages.",
-      brief = "for each guide-item stage, the claims that make a few sentences.",
-      detailed = "for each guide-item stage, a longer account with quotes.")
-  } else if (identical(by, "disagreements")) {
-    switch(level,
-      headline = "the most consequential entries, one sentence each.",
-      brief = "the entries that make a paragraph of about 100 to 120 words.",
-      detailed = "every entry, with quotes.")
-  } else {
-    switch(level,
-      headline = "the one claim that best states the unit, in one sentence.",
-      brief = "the claims that together make a paragraph of about 100 to 120 words.",
-      detailed = "a longer account, with quotes.")
-  }
-  sprintf("- \"%s\": %s", level, rule)
+    if (by == "disagreements") templates$summary_ending)
+  group <- if (by %in% c("turn", "trajectory", "disagreements")) by else "default"
+  rules <- vapply(levels, function(level) {
+    sprintf("- \"%s\": %s", level, templates[[paste("summary", group, level, sep = "_")]])
+  }, character(1))
+  replace_placeholders(templates$summary_format, list(
+    shape = shape, unit_rule = unit_rule, kinds = quoted(kinds),
+    kind_rule = switch(by, disagreements = templates$summary_sides,
+                       item = , session = templates$summary_minority, ""),
+    speakers = if (by == "turn") templates$summary_turn_speaker else templates$summary_speakers,
+    change = if ("change" %in% kinds) templates$summary_change else "",
+    extra = if (length(extra)) paste0("\n", paste(extra, collapse = "\n")) else "",
+    levels = paste(rules, collapse = "\n")))
 }
 
 # The JSON schema of a reply, written so that strict providers accept it:
@@ -1431,21 +1363,14 @@ fg_turns <- function(x) {
 # when the configuration already set a response format and is left as it is,
 # and "prompt" when the format is stated in the prompt alone.
 .fg_summary_structured <- function(config, schema) {
-  params <- names(config$model_params %||% list())
-  if (any(c("response_format", "json_schema", "response_mime_type",
-            "response_json_schema", "tools") %in% params)) {
+  plain <- LLMR::disable_structured_output(config)
+  if (!is.null(config$model_params$tools) || !identical(config$model_params, plain$model_params)) {
     return(list(config = config, mode = "config"))
   }
-  # Anthropic's schema mode forces a tool call, which its API refuses while
-  # extended thinking is on.
-  thinking <- identical(config$provider, "anthropic") &&
-    any(c("thinking", "thinking_budget", "reasoning_effort", "include_thoughts") %in% params)
-  if (!isTRUE(getOption("focusgroup.summary_structured_output", TRUE)) || thinking ||
-      !"enable_structured_output" %in% getNamespaceExports("LLMR")) {
+  if (!isTRUE(getOption("focusgroup.summary_structured_output", TRUE))) {
     return(list(config = config, mode = "prompt"))
   }
-  enable <- getExportedValue("LLMR", "enable_structured_output")
-  list(config = enable(config, schema = schema, name = "focusgroup_summary"),
+  list(config = LLMR::enable_structured_output(config, schema = schema, name = "focusgroup_summary"),
        mode = "schema")
 }
 
@@ -1471,42 +1396,59 @@ fg_turns <- function(x) {
 
 # Summarize one unit: a call, the checks, and at most one re-ask stating each
 # failure, with the token limit doubled after a reply cut off at the limit.
-.fg_summary_run_unit <- function(unit, config, .runner, store, reask_template) {
+.fg_summary_run_unit <- function(unit, config, .runner, store, templates) {
   messages <- list(list(role = "user", content = unit$prompt))
-  tokens <- unit$max_tokens
   attempts <- list()
   fields <- list(round = NA_integer_, phase = NA_character_, message_id = NA_integer_,
                  arm = unit$arm, segment = unit$segment, unit = unit$key)
   for (attempt in 1:2) {
-    cfg <- config
-    for (key in .fg_token_key(config)) cfg$model_params[[key]] <- tokens
     reply <- .fg_collect_calls({
-      # Retries draw random waits; the caller's random-number stream is left
-      # as it was.
+      # A supplied runner can make random draws of its own.
       response <- withr::with_preserve_seed(.fg_call_llm(
-        config = cfg, messages = messages, .runner = .runner,
+        config = config, messages = messages, .runner = .runner,
         tries = 5, wait_seconds = 2, backoff_factor = 3,
         .call = list(type = paste0("summary_", unit$by), agent_id = NA_character_,
                      attempt = attempt)))
       text <- .fg_response_text(response)
+      finish <- .fg_response_finish(response)
+      if (!nzchar(trimws(text)) || isFALSE(.fg_complete(finish))) {
+        .fg_note_call(response, error = "The summary reply was empty or cut off.")
+      }
       .fg_note_call(response, cleaned_text = text)
-      list(text = text, raw = .fg_raw_text(response),
-           finish = .fg_response_finish(response))
+      list(text = text, raw = .fg_raw_text(response), finish = finish)
     }, store, fields)
-    verdict <- .fg_verify_unit(reply$text, reply$finish, unit)
-    attempts[[attempt]] <- c(reply, list(verdict = verdict, max_tokens = tokens))
-    if (isTRUE(verdict$passed) || attempt == 2L) break
+    # LLMR returns the requested schema tool's arguments as the answer.
+    # Keep the tool finish in the record and check the extracted JSON.
+    finish <- reply$finish
+    if (identical(finish, "tool")) {
+      plain <- LLMR::disable_structured_output(config)
+      if (length(config$model_params$tools) > length(plain$model_params$tools)) finish <- "stop"
+    }
+    verdict <- .fg_verify_unit(reply$text, finish, unit)
+    attempts[[attempt]] <- c(reply, list(verdict = verdict, max_tokens = .fg_cap(config)))
+    if (isTRUE(verdict$passed) || attempt == 2L || finish %in% c("filter", "tool")) break
+    if (isTRUE(verdict$truncated) || !nzchar(trimws(reply$text))) {
+      config <- .fg_retry_config(config)
+      if (is.null(config)) break
+      warning("Retrying an incomplete summary with a larger token limit.", call. = FALSE)
+    }
     failures <- paste0("- ", verdict$failures, collapse = "\n")
-    reask <- .fg_render_template(reask_template, list(failures = failures), "summary_reask")
+    reask <- replace_placeholders(templates$summary_reask, list(failures = failures), "summary_reask")
     messages <- c(messages, list(
-      list(role = "assistant", content = if (nzchar(reply$text)) reply$text else "(empty reply)"),
+      list(role = "assistant", content = if (nzchar(reply$text)) reply$text else templates$summary_empty),
       list(role = "user", content = reask)))
-    if (isTRUE(verdict$truncated)) tokens <- as.integer(min(2 * tokens, .Machine$integer.max))
   }
   list(attempts = attempts)
 }
 
 # ---- The checks -----------------------------------------------------------------
+
+# The check table and the request for a correction use the same detail.
+.fg_failure <- function(templates, key, ...) {
+  name <- paste0("summary_failure_", key)
+  replace_placeholders(templates[[name]], list(...), name)
+}
+
 
 # The complete JSON objects in a text, outermost first, found by matching
 # braces outside strings. Text around them, and an object cut off before its
@@ -1551,7 +1493,7 @@ fg_turns <- function(x) {
 # Parse a reply's final answer as one JSON object. Fenced code blocks are
 # read first, then the whole text; within each, every complete object in
 # turn, and the first with a "claims" field is the reply.
-.fg_summary_parse <- function(text) {
+.fg_summary_parse <- function(text, tpl = get_default_prompt_templates()) {
   value <- trimws(text %||% "")
   fences <- regmatches(value, gregexpr("(?s)```[A-Za-z]*\\s*(.*?)```", value, perl = TRUE))[[1]]
   fences <- sub("(?s)^```[A-Za-z]*\\s*(.*?)```$", "\\1", fences, perl = TRUE)
@@ -1571,11 +1513,11 @@ fg_turns <- function(x) {
     }
   }
   if (!is.null(fallback)) return(list(ok = TRUE, value = fallback))
-  list(ok = FALSE, error = first_error %||% "no complete JSON object was found")
+  list(ok = FALSE, error = first_error %||% tpl$summary_failure_no_json)
 }
 
 # A list of message ids, as whole numbers or strings such as "14" or "#14".
-.fg_summary_ids <- function(value, field) {
+.fg_summary_ids <- function(value, field, tpl) {
   if (is.null(value)) return(list(ids = integer(), errors = character()))
   if (!is.list(value)) value <- as.list(value)
   ids <- integer()
@@ -1587,7 +1529,7 @@ fg_turns <- function(x) {
     } else if (is.character(v) && length(v) == 1L && grepl("^\\s*#?\\s*[0-9]{1,9}\\s*$", v)) {
       ids <- c(ids, as.integer(gsub("[^0-9]", "", v)))
     } else {
-      errors <- c(errors, sprintf("`%s` must list message ids as whole numbers", field))
+      errors <- c(errors, .fg_failure(tpl, "ids", field = field))
     }
   }
   list(ids = ids, errors = unique(errors))
@@ -1606,45 +1548,45 @@ fg_turns <- function(x) {
 }
 
 # One claim of a reply, in a fixed shape, with the problems of its fields.
-.fg_summary_claim <- function(raw, index) {
+.fg_summary_claim <- function(raw, index, tpl) {
   errors <- character()
   if (!is.list(raw) || is.null(names(raw))) {
-    return(list(index = index, id = NA_integer_, label = sprintf("Claim %d", index),
+    return(list(index = index, id = NA_integer_, label = .fg_failure(tpl, "claim", id = index),
                 kind = NA_character_, unit = NA_character_, text = NA_character_,
                 status = NA_character_, speakers = character(), evidence = integer(),
                 context = integer(), probe_evidence = character(), quotes = list(),
                 act = NA_character_, ending = NULL,
-                errors = "it is not a JSON object"))
+                errors = tpl$summary_failure_bad_claim))
   }
   id <- raw$id
   id <- if (is.numeric(id) && length(id) == 1L && !is.na(id) && id == floor(id)) as.integer(id) else
     if (is.character(id) && length(id) == 1L && grepl("^\\s*[0-9]{1,9}\\s*$", id)) as.integer(id) else NA_integer_
-  if (is.na(id)) errors <- c(errors, "`id` must be a whole number")
+  if (is.na(id)) errors <- c(errors, tpl$summary_failure_claim_id)
   text <- .fg_summary_string(raw$text)
-  if (is.na(text) || !nzchar(text)) errors <- c(errors, "`text` must be a non-empty string")
+  if (is.na(text) || !nzchar(text)) errors <- c(errors, tpl$summary_failure_claim_text)
   kind <- .fg_summary_string(raw$kind)
-  if (is.na(kind)) errors <- c(errors, "`kind` is missing")
+  if (is.na(kind)) errors <- c(errors, tpl$summary_failure_claim_kind)
   status <- .fg_summary_string(raw$status)
   if (is.na(status) || !status %in% .fg_summary_statuses) {
-    errors <- c(errors, "`status` must be \"stated\", \"implied\", \"contradictory\", or \"not_stated\"")
+    errors <- c(errors, tpl$summary_failure_status)
   }
   unit <- .fg_summary_string(raw$unit)
-  if (is.na(unit)) errors <- c(errors, "`unit` is missing")
+  if (is.na(unit)) errors <- c(errors, tpl$summary_failure_claim_unit)
   if (!is.null(raw$speakers) && !is.list(raw$speakers) && !is.character(raw$speakers)) {
-    errors <- c(errors, "`speakers` must be a list of labels")
+    errors <- c(errors, tpl$summary_failure_speaker_list)
   }
-  evidence <- .fg_summary_ids(raw$evidence, "evidence")
-  context <- .fg_summary_ids(raw$context, "context")
+  evidence <- .fg_summary_ids(raw$evidence, "evidence", tpl)
+  context <- .fg_summary_ids(raw$context, "context", tpl)
   errors <- c(errors, evidence$errors, context$errors)
   quotes <- raw$quotes %||% list()
   if (!is.list(quotes) || (length(quotes) && !is.null(names(quotes)))) {
-    errors <- c(errors, "`quotes` must be a list of quote objects")
+    errors <- c(errors, tpl$summary_failure_quote_list)
     quotes <- list()
   }
   quotes <- lapply(quotes, function(q) {
     if (!is.list(q)) return(list(message_id = NA_integer_, probe = NA_character_,
                                  speaker = NA_character_, text = NA_character_, bad = TRUE))
-    mid <- .fg_summary_ids(if (is.null(q$message_id)) NULL else list(q$message_id), "message_id")
+    mid <- .fg_summary_ids(if (is.null(q$message_id)) NULL else list(q$message_id), "message_id", tpl)
     list(message_id = if (length(mid$ids)) mid$ids[1] else NA_integer_,
          probe = .fg_summary_string(q$probe),
          speaker = .fg_summary_string(q$speaker),
@@ -1655,15 +1597,15 @@ fg_turns <- function(x) {
   if (!is.null(raw$ending)) {
     if (is.list(raw$ending)) {
       mid <- .fg_summary_ids(if (is.null(raw$ending$message_id)) NULL else
-        list(raw$ending$message_id), "ending")
+        list(raw$ending$message_id), "ending", tpl)
       ending <- list(how = tolower(.fg_summary_string(raw$ending$how)),
                      message_id = if (length(mid$ids)) mid$ids[1] else NA_integer_)
     } else {
-      errors <- c(errors, "`ending` must be an object")
+      errors <- c(errors, tpl$summary_failure_ending_object)
     }
   }
   list(index = index, id = id,
-       label = sprintf("Claim %s", if (is.na(id)) index else id),
+       label = .fg_failure(tpl, "claim", id = if (is.na(id)) index else id),
        kind = kind, unit = unit, text = text, status = status,
        speakers = unique(.fg_summary_strings(raw$speakers)),
        evidence = unique(evidence$ids), evidence_order = evidence$ids,
@@ -1683,9 +1625,9 @@ fg_turns <- function(x) {
   failures <- character()
   add <- function(claim, check, passed, detail = NA_character_) {
     rows[[length(rows) + 1L]] <<- list(claim = as.integer(claim), check = check,
-                                       passed = isTRUE(passed),
+                                       passed = passed,
                                        detail = if (isTRUE(passed)) NA_character_ else detail)
-    if (!isTRUE(passed)) failures <<- c(failures, detail)
+    if (isFALSE(passed)) failures <<- c(failures, detail)
     invisible(passed)
   }
   done <- function(fatal, claims = list(), levels = list(), quotes = NULL) {
@@ -1702,23 +1644,26 @@ fg_turns <- function(x) {
          failures = unique(failures))
   }
 
+  tpl <- ctx$templates
   # A reply cut off at the token limit is incomplete as a whole.
-  truncated <- !is.na(finish_reason) && tolower(finish_reason) %in% .fg_finish_truncated
-  add(NA, "complete", !truncated, paste(
-    "The reply was cut off at the token limit. Give the whole JSON object, with",
-    "each claim in one sentence."))
-  parsed <- .fg_summary_parse(text)
-  add(NA, "json", parsed$ok, sprintf(
-    "The reply is not a valid JSON object (%s). Reply with the JSON object alone.",
-    parsed$error %||% ""))
+  truncated <- !.fg_complete(finish_reason)
+  if (finish_reason %in% c("filter", "tool")) {
+    add(NA, "complete", FALSE, "The response did not finish with a text answer.")
+    return(done(TRUE))
+  }
+  add(NA, "complete", !truncated, if (is.na(truncated)) {
+    "Completion check not applied. The finish reason is unknown."
+  } else tpl$summary_cut_off)
+  parsed <- .fg_summary_parse(text, tpl)
+  add(NA, "json", parsed$ok, replace_placeholders(tpl$summary_invalid_json, list(error = parsed$error %||% "")))
   if (!parsed$ok) return(done(TRUE))
   value <- parsed$value
   raw_claims <- value$claims
   if (is.null(raw_claims)) raw_claims <- list()
   shape_ok <- is.list(raw_claims) && (!length(raw_claims) || is.null(names(raw_claims)))
-  add(NA, "claims", shape_ok, "`claims` must be a list of claim objects.")
+  add(NA, "claims", shape_ok, tpl$summary_failure_claims)
   if (!shape_ok) return(done(TRUE))
-  claims <- lapply(seq_along(raw_claims), function(i) .fg_summary_claim(raw_claims[[i]], i))
+  claims <- lapply(seq_along(raw_claims), function(i) .fg_summary_claim(raw_claims[[i]], i, tpl))
   # How a disagreement ended belongs to the disagreements register alone.
   if (!identical(unit$by, "disagreements")) {
     claims <- lapply(claims, function(cl) {
@@ -1728,9 +1673,8 @@ fg_turns <- function(x) {
   }
   claim_ids <- vapply(claims, `[[`, integer(1), "id")
   dup <- unique(claim_ids[!is.na(claim_ids) & duplicated(claim_ids)])
-  add(NA, "claim_ids", !length(dup), sprintf(
-    "Claim ids must be distinct; %s is used more than once.", paste(dup, collapse = ", ")))
-  fatal <- truncated || length(dup) > 0L
+  add(NA, "claim_ids", !length(dup), .fg_failure(tpl, "duplicate_ids", ids = paste(dup, collapse = ", ")))
+  fatal <- isTRUE(truncated) || length(dup) > 0L
 
   quotes <- list()
   for (i in seq_along(claims)) {
@@ -1743,20 +1687,17 @@ fg_turns <- function(x) {
   # Lengths: every length asked for, listing claims of the reply.
   levels <- value$levels
   levels_ok <- is.list(levels) && !is.null(names(levels))
-  add(NA, "levels", levels_ok, paste0(
-    "`levels` must be an object with a list of claim ids for each of ",
-    paste0("\"", unit$levels, "\"", collapse = ", "), "."))
+  add(NA, "levels", levels_ok, .fg_failure(tpl, "levels",
+    levels = paste0("\"", unit$levels, "\"", collapse = ", ")))
   parsed_levels <- list()
   if (levels_ok) {
     for (level in unit$levels) {
-      ids <- .fg_summary_ids(levels[[level]], paste0("levels$", level))
+      ids <- .fg_summary_ids(levels[[level]], paste0("levels$", level), tpl)
       present <- !is.null(levels[[level]]) && !length(ids$errors)
-      add(NA, "levels", present, sprintf(
-        "`levels` has no list of claim ids for \"%s\".", level))
+      add(NA, "levels", present, .fg_failure(tpl, "missing_level", level = level))
       unknown <- setdiff(ids$ids, claim_ids)
-      add(NA, "levels", !length(unknown), sprintf(
-        "The \"%s\" list cites claim %s, which is not in the reply.", level,
-        paste(unknown, collapse = ", ")))
+      add(NA, "levels", !length(unknown), .fg_failure(tpl, "missing_claim", level = level,
+        ids = paste(unknown, collapse = ", ")))
       parsed_levels[[level]] <- intersect(ids$ids, claim_ids)
       if (!present || length(unknown)) fatal <- TRUE
     }
@@ -1784,26 +1725,29 @@ fg_turns <- function(x) {
 # The checks of one claim. Returns the check rows, the failures, and the
 # verified quotes with their positions in the source message.
 .fg_check_claim <- function(claim, unit, ctx) {
+  tpl <- ctx$templates
   rows <- list()
   failures <- character()
   quotes <- list()
   check <- function(name, passed, detail) {
-    rows[[length(rows) + 1L]] <<- list(check = name, passed = isTRUE(passed),
+    rows[[length(rows) + 1L]] <<- list(check = name, passed = passed,
                                        detail = if (isTRUE(passed)) NA_character_ else detail)
-    if (!isTRUE(passed)) failures <<- c(failures, detail)
+    if (isFALSE(passed)) failures <<- c(failures, detail)
     isTRUE(passed)
   }
   out <- function() list(rows = rows, failures = failures, quotes = quotes)
   label <- claim$label
   if (!check("schema", !length(claim$errors),
-             sprintf("%s: %s.", label, paste(claim$errors, collapse = "; ")))) {
+             .fg_failure(tpl, "schema", claim = label,
+               errors = paste(claim$errors, collapse = "; ")))) {
     return(out())
   }
   by <- unit$by
   kinds <- .fg_summary_kinds[[by]]
-  check("kind", claim$kind %in% kinds, sprintf(
-    "%s has kind \"%s\"; use one of %s.", label, claim$kind,
-    paste0("\"", kinds, "\"", collapse = ", ")))
+  check("kind", claim$kind %in% kinds, .fg_failure(tpl, "kind",
+    claim = label,
+    kind = claim$kind,
+    kinds = paste0("\"", kinds, "\"", collapse = ", ")))
 
   # The unit the claim belongs to.
   unit_ok <- switch(by,
@@ -1816,12 +1760,15 @@ fg_turns <- function(x) {
   unit_hint <- switch(by,
     participant = sprintf("\"%s\"", unit$key),
     item = sprintf("\"%s\"", unit$key),
-    turn = "the id of one message shown",
-    trajectory = paste0("one of ", paste0("\"", c(names(unit$stages$thirds),
+    turn = tpl$summary_failure_turn_id,
+    trajectory = .fg_failure(tpl, "stage_choices", stages = paste0("\"", c(names(unit$stages$thirds),
                                                     names(unit$stages$items)), "\"",
                                           collapse = ", ")),
-    "a non-empty key")
-  check("unit", unit_ok, sprintf("%s has unit \"%s\"; use %s.", label, claim$unit, unit_hint))
+    tpl$summary_failure_unit_key)
+  check("unit", unit_ok, .fg_failure(tpl, "unit",
+    claim = label,
+    unit = claim$unit,
+    expected = unit_hint))
   if (identical(by, "turn")) claim$unit <- gsub("[^0-9]", "", claim$unit)
   if (identical(by, "item")) claim$unit <- unit$key
   if (identical(by, "trajectory")) claim$unit <- tolower(claim$unit)
@@ -1833,12 +1780,11 @@ fg_turns <- function(x) {
   cited <- unique(c(claim$evidence, claim$context, quote_ids[!is.na(quote_ids)],
                     ending_id[!is.na(ending_id)]))
   unknown <- setdiff(cited, ctx$all_ids)
-  check("ids_exist", !length(unknown), sprintf(
-    "%s cites message %s, which does not exist.", label, paste(unknown, collapse = ", ")))
+  check("ids_exist", !length(unknown), .fg_failure(tpl, "unknown_message", claim = label,
+    ids = paste(unknown, collapse = ", ")))
   system <- intersect(cited, ctx$system_ids)
-  check("not_system", !length(system), sprintf(
-    "%s cites message %s, the roster line, which is not part of the discussion.",
-    label, paste(system, collapse = ", ")))
+  check("not_system", !length(system), .fg_failure(tpl, "roster_message", claim = label,
+    ids = paste(system, collapse = ", ")))
   scope <- unit$scope
   if (identical(by, "trajectory") && unit_ok) {
     scope <- c(unit$stages$thirds, unit$stages$items)[[claim$unit]]
@@ -1853,11 +1799,12 @@ fg_turns <- function(x) {
     }
     outside <- setdiff(outside, allowed)
   }
-  check("in_scope", !length(outside), sprintf(
-    "%s cites message %s, which is outside %s (messages #%d to #%d).", label,
-    paste(outside, collapse = ", "),
-    if (identical(by, "trajectory")) paste("stage", claim$unit) else "this unit",
-    min(scope), max(scope)))
+  check("in_scope", !length(outside), .fg_failure(tpl, "scope",
+    claim = label,
+    ids = paste(outside, collapse = ", "),
+    scope = if (identical(by, "trajectory")) .fg_failure(tpl, "stage", stage = claim$unit) else tpl$summary_failure_unit_scope,
+    first = min(scope),
+    last = max(scope)))
   valid <- function(ids) ids[ids %in% ctx$all_ids & !ids %in% ctx$system_ids]
   in_unit <- function(ids) ids[ids %in% unit$scope]
   # Participants with a message in the unit.
@@ -1866,42 +1813,43 @@ fg_turns <- function(x) {
 
   # Speakers: known labels, matched by the evidence.
   unknown_speakers <- setdiff(claim$speakers, ctx$speaker_labels)
-  check("speakers", !length(unknown_speakers), sprintf(
-    "%s names %s, who is not a speaker in this discussion; the speakers are %s.", label,
-    paste(unknown_speakers, collapse = ", "), paste(ctx$speaker_labels, collapse = ", ")))
+  check("speakers", !length(unknown_speakers), .fg_failure(tpl, "speakers",
+    claim = label,
+    names = paste(unknown_speakers, collapse = ", "),
+    roster = paste(ctx$speaker_labels, collapse = ", ")))
   has_probe <- isTRUE(ctx$include_probes) && length(claim$probe_evidence) > 0L
   stated <- !identical(claim$status, "not_stated")
   if (stated) {
-    check("evidence", length(claim$evidence) > 0L || has_probe, sprintf(
-      "%s is \"%s\" but cites no message as evidence; cite the messages, or mark it \"not_stated\".",
-      label, claim$status))
+    check("evidence", length(claim$evidence) > 0L || has_probe, .fg_failure(tpl, "evidence", claim = label, status = claim$status))
   }
   evidence <- valid(claim$evidence)
   by_whom <- unname(ctx$label_of[as.character(evidence)])
   wrong <- evidence[!by_whom %in% claim$speakers]
-  check("speaker_match", !length(wrong), paste(vapply(wrong, function(id) sprintf(
-    "%s gives message %d as evidence for %s, but message %d is by %s.", label, id,
-    if (length(claim$speakers)) paste(claim$speakers, collapse = " and ") else "no speaker",
-    id, ctx$label_of[[as.character(id)]]), character(1)), collapse = " "))
+  check("speaker_match", !length(wrong), paste(vapply(wrong, function(id) .fg_failure(tpl, "speaker_match",
+    claim = label,
+    id = id,
+    names = if (length(claim$speakers)) paste(claim$speakers, collapse = tpl$summary_failure_and) else tpl$summary_failure_no_speaker,
+    speaker = ctx$label_of[[as.character(id)]]), character(1)), collapse = " "))
   probe_by <- character()
   if (isTRUE(ctx$include_probes) && length(claim$probe_evidence)) {
     unknown_probes <- setdiff(claim$probe_evidence, ctx$probes$key)
-    check("probe_ids", !length(unknown_probes), sprintf(
-      "%s cites probe answer %s, which does not exist.", label,
-      paste(unknown_probes, collapse = ", ")))
+    check("probe_ids", !length(unknown_probes), .fg_failure(tpl, "unknown_probe", claim = label,
+      ids = paste(unknown_probes, collapse = ", ")))
     probe_by <- ctx$probes$label[match(intersect(claim$probe_evidence, ctx$probes$key),
                                        ctx$probes$key)]
     wrong_probes <- setdiff(probe_by, claim$speakers)
-    check("speaker_match", !length(wrong_probes), sprintf(
-      "%s cites a probe answer by %s, who is not among its speakers.", label,
-      paste(wrong_probes, collapse = ", ")))
+    check("speaker_match", !length(wrong_probes), .fg_failure(tpl, "probe_speaker", claim = label,
+      names = paste(wrong_probes, collapse = ", ")))
   }
   if (stated && length(claim$speakers)) {
     lacking <- setdiff(intersect(claim$speakers, ctx$speaker_labels), c(by_whom, probe_by))
     check("speaker_evidence", !length(lacking), paste(vapply(lacking, function(s) {
-      if (s %in% spoke_here) sprintf("%s reports what %s said but cites no message by %s.", label, s, s)
-      else sprintf(paste0("%s reports what %s said, but %s has no message here; ",
-                          "describe silence with the status \"not_stated\"."), label, s, s)
+      if (s %in% spoke_here) .fg_failure(tpl, "speaker_evidence",
+        claim = label,
+        speaker = s)
+      else .fg_failure(tpl, "no_messages",
+        claim = label,
+        speaker = s)
     }, character(1)), collapse = " "))
   }
 
@@ -1909,13 +1857,13 @@ fg_turns <- function(x) {
   if (identical(by, "turn") && unit_ok) {
     id <- as.integer(claim$unit)
     speaker <- ctx$label_of[[as.character(id)]]
-    check("turn", id %in% claim$evidence && identical(claim$speakers, speaker), sprintf(
-      "%s is about message %d; give \"speakers\": [\"%s\"] and include %d in \"evidence\".",
-      label, id, speaker, id))
+    check("turn", id %in% claim$evidence && identical(claim$speakers, speaker), .fg_failure(tpl, "turn",
+      claim = label,
+      id = id,
+      speaker = speaker))
     if ("detailed" %in% unit$levels) {
-      check("act", claim$act %in% .fg_summary_acts, sprintf(
-        "%s needs an \"act\", one of %s.", label,
-        paste0("\"", .fg_summary_acts, "\"", collapse = ", ")))
+      check("act", claim$act %in% .fg_summary_acts, .fg_failure(tpl, "act", claim = label,
+        acts = paste0("\"", .fg_summary_acts, "\"", collapse = ", ")))
     }
   }
 
@@ -1923,11 +1871,10 @@ fg_turns <- function(x) {
   allowed_sources <- c(claim$evidence, claim$context)
   for (k in seq_along(claim$quotes)) {
     q <- claim$quotes[[k]]
-    what <- sprintf("Quote %d of %s", k, sub("^Claim", "claim", label))
+    what <- .fg_failure(tpl, "quote", number = k, claim = sub("^Claim", "claim", label))
     if (isTRUE(q$bad) || is.na(q$text) || is.na(q$speaker) ||
         (is.na(q$message_id) && (is.na(q$probe) || !isTRUE(ctx$include_probes)))) {
-      check("quote_schema", FALSE, sprintf(
-        "%s needs \"message_id\", \"speaker\", and \"text\".", what))
+      check("quote_schema", FALSE, .fg_failure(tpl, "quote_schema", quote = what))
       next
     }
     if (!is.na(q$message_id)) {
@@ -1936,29 +1883,31 @@ fg_turns <- function(x) {
       key <- as.character(id)
       source_text <- ctx$text_of[[key]]
       source_label <- ctx$label_of[[key]]
-      check("quote_source", id %in% allowed_sources, sprintf(
-        "%s is from message %d, which the claim does not cite in \"evidence\" or \"context\".",
-        what, id))
-      where <- sprintf("message %d", id)
+      check("quote_source", id %in% allowed_sources, .fg_failure(tpl, "quote_source", quote = what, id = id))
+      where <- .fg_failure(tpl, "message", id = id)
     } else {
       p <- match(q$probe, ctx$probes$key)
-      if (!check("quote_source", !is.na(p) && q$probe %in% claim$probe_evidence, sprintf(
-        "%s is from probe answer %s, which the claim does not cite in \"probe_evidence\".",
-        what, q$probe))) next
+      if (!check("quote_source", !is.na(p) && q$probe %in% claim$probe_evidence, .fg_failure(tpl, "probe_source", quote = what, id = q$probe))) next
       source_text <- as.character(ctx$probes$answer[[p]])
       source_label <- ctx$probes$label[[p]]
-      where <- sprintf("probe answer %s", q$probe)
+      where <- .fg_failure(tpl, "probe", id = q$probe)
     }
-    check("quote_speaker", identical(q$speaker, source_label), sprintf(
-      "%s is attributed to %s, but %s is by %s.", what, q$speaker, where, source_label))
-    match <- .fg_match_quote(q$text, source_text)
-    check("quote_length", match$words >= 3L, sprintf(
-      "%s has %d word(s); a quote needs at least 3.", what, match$words))
-    found <- check("quote_text", match$found, sprintf(
-      "%s is not in %s. %s reads: \"%s\"", what, where,
-      paste0(toupper(substr(where, 1, 1)), substring(where, 2)), source_text))
-    whole <- !found || check("quote_omission", is.na(match$problem), sprintf(
-      "%s %s; quote the words as they stand.", what, match$problem))
+    check("quote_speaker", identical(q$speaker, source_label), .fg_failure(tpl, "quote_speaker",
+      quote = what,
+      speaker = q$speaker,
+      source = where,
+      author = source_label))
+    match <- .fg_match_quote(q$text, source_text, ctx$english, tpl)
+    check("quote_length", match$words >= 3L, .fg_failure(tpl, "quote_length", quote = what, words = match$words))
+    found <- check("quote_text", match$found, .fg_failure(tpl, "quote_text",
+      quote = what,
+      source = where,
+      source_title = paste0(toupper(substr(where, 1, 1)), substring(where, 2)),
+      text = source_text))
+    if (found && nrow(match$spans) > 1L && (isFALSE(ctx$english) || .fg_non_latin(source_text))) {
+      check("negation", NA, "English check for omitted negation not applied.")
+    }
+    whole <- !found || check("quote_omission", is.na(match$problem), .fg_failure(tpl, "quote_omission", quote = what, problem = match$problem))
     if (found && whole && match$words >= 3L) {
       quotes[[length(quotes) + 1L]] <- list(
         quote = k, message_id = q$message_id, probe = q$probe, speaker = q$speaker,
@@ -1981,13 +1930,13 @@ fg_turns <- function(x) {
   }
   for (words in marked) {
     found <- any(vapply(sources, function(src) {
-      m <- .fg_match_quote(words, src)
+      m <- .fg_match_quote(words, src, ctx$english, tpl)
       isTRUE(m$found) && is.na(m$problem)
     }, logical(1)))
-    check("text_quote", found, sprintf(paste0(
-      "%s puts \"%s\" in quotation marks, but those words are not in a message it cites ",
-      "as evidence by %s. Give quotes in \"quotes\", each with its message."), label, words,
-      if (length(claim$speakers)) paste(claim$speakers, collapse = " or ") else "its speakers"))
+    check("text_quote", found, .fg_failure(tpl, "text_quote",
+      claim = label,
+      text = words,
+      speakers = if (length(claim$speakers)) paste(claim$speakers, collapse = tpl$summary_failure_or) else tpl$summary_failure_its_speakers))
   }
 
   # A change cites two messages of one speaker, earlier first.
@@ -1996,16 +1945,13 @@ fg_turns <- function(x) {
     speakers <- unique(unname(ctx$label_of[as.character(order)]))
     check("change", length(order) >= 2L && length(speakers) == 1L &&
             identical(claim$speakers, speakers) && !is.unsorted(order, strictly = TRUE),
-          sprintf(paste0("%s is a change; it must cite two messages by the same speaker, ",
-                         "the earlier first, and name that speaker alone."), label))
+          .fg_failure(tpl, "change", claim = label))
   }
   if (identical(claim$kind, "disagreement")) {
-    check("holders", length(claim$speakers) >= 2L, sprintf(
-      "%s is a disagreement; name the participants on every side.", label))
+    check("holders", length(claim$speakers) >= 2L, .fg_failure(tpl, "disagreement", claim = label))
   }
   if (identical(claim$kind, "minority")) {
-    check("holders", length(claim$speakers) == 1L, sprintf(
-      "%s is a position held alone; name exactly one speaker.", label))
+    check("holders", length(claim$speakers) == 1L, .fg_failure(tpl, "minority", claim = label))
   }
   if (identical(by, "disagreements") && claim$kind %in% kinds) {
     .fg_check_ending(claim, ctx, scope, check)
@@ -2017,35 +1963,36 @@ fg_turns <- function(x) {
   # name the model was not shown as a label or in a message.
   named <- unique(regmatches(claim$text, gregexpr("\\bP[0-9]+\\b", claim$text, perl = TRUE))[[1]])
   off <- setdiff(named, ctx$participant_labels)
-  check("roster", !length(off), sprintf(
-    "%s names %s, who is not in this discussion; the participants are %s.", label,
-    paste(off, collapse = ", "), paste(ctx$participant_labels, collapse = ", ")))
+  check("roster", !length(off), .fg_failure(tpl, "roster",
+    claim = label,
+    names = paste(off, collapse = ", "),
+    participants = paste(ctx$participant_labels, collapse = ", ")))
   mentioned <- ctx$participant_labels[vapply(ctx$participant_labels, function(l) {
     grepl(.fg_label_pattern(l), claim$text, perl = TRUE)
   }, logical(1))]
   context_by <- unname(ctx$label_of[as.character(valid(claim$context))])
   loose <- setdiff(mentioned, c(claim$speakers, context_by))
-  check("text_speakers", !length(loose), sprintf(paste0(
-    "%s names %s in its text but neither lists %s among its speakers nor cites a ",
-    "message by %s."), label, paste(loose, collapse = " and "),
-    if (length(loose) > 1L) "them" else "that participant",
-    if (length(loose) > 1L) "them" else "that participant"))
+  check("text_speakers", !length(loose), .fg_failure(tpl, "text_speakers",
+    claim = label,
+    names = paste(loose, collapse = tpl$summary_failure_and),
+    reference = if (length(loose) > 1L) tpl$summary_failure_plural else tpl$summary_failure_singular))
   if (stated) {
     silent <- setdiff(mentioned, spoke_here)
-    check("silent", !length(silent), sprintf(paste0(
-      "%s gives a view to %s, who has no message here; report silence in a separate ",
-      "claim with the status \"not_stated\"."), label, paste(silent, collapse = " and ")))
+    check("silent", !length(silent), .fg_failure(tpl, "silent", claim = label,
+      names = paste(silent, collapse = tpl$summary_failure_and)))
   } else {
     # A claim of silence about a participant who spoke is false.
     silence <- paste0("\\b(silent|silence|did not speak|didn't speak|never spoke|",
                       "said nothing|did not say anything|didn't say anything|stayed quiet|",
                       "remained quiet|did not take part|didn't take part|no messages?)\\b",
                       "(?!\\s+(about|on|regarding|concerning|of|to)\\b)")
-    if (grepl(silence, tolower(normalized), perl = TRUE)) {
+    if (!isFALSE(ctx$english) && !.fg_non_latin(claim$text) &&
+        grepl(silence, tolower(normalized), perl = TRUE)) {
       spoke <- intersect(unique(c(mentioned, claim$speakers)), spoke_here)
-      check("silence", !length(spoke), paste(vapply(spoke, function(s) sprintf(
-        "%s says %s did not speak, but %s spoke in message %s.", label, s, s,
-        paste0("#", ctx$msgs$message_id[ctx$msgs$label == s &
+      check("silence", !length(spoke), paste(vapply(spoke, function(s) .fg_failure(tpl, "silence",
+        claim = label,
+        speaker = s,
+        ids = paste0("#", ctx$msgs$message_id[ctx$msgs$label == s &
                                           ctx$msgs$message_id %in% unit$scope],
                collapse = ", ")), character(1)), collapse = " "))
     }
@@ -2054,9 +2001,10 @@ fg_turns <- function(x) {
     hidden <- names(ctx$hidden_names)[vapply(names(ctx$hidden_names), function(n) {
       grepl(.fg_label_pattern(n), claim$text, perl = TRUE)
     }, logical(1))]
-    check("labels", !length(hidden), sprintf(
-      "%s uses the name %s; refer to that speaker as %s.", label, paste(hidden, collapse = ", "),
-      paste(unname(ctx$hidden_names[hidden]), collapse = ", ")))
+    check("labels", !length(hidden), .fg_failure(tpl, "labels",
+      claim = label,
+      names = paste(hidden, collapse = ", "),
+      labels = paste(unname(ctx$hidden_names[hidden]), collapse = ", ")))
   }
 
   # A speaker named in the text, by label or by an imported name (matched in
@@ -2081,10 +2029,11 @@ fg_turns <- function(x) {
                                text = claim$text, texts = cited_text)]
     check("named_speakers", !length(uncited), paste(vapply(uncited, function(n) {
       shown <- names_map[[n]]
-      sprintf(paste0("%s names %s in its text but cites no message by %s; cite the ",
-                     "message by %s it reports as evidence or context, or do not name %s."),
-              label, if (identical(n, shown)) n else sprintf("%s (shown as %s)", n, shown),
-              shown, shown, n)
+      .fg_failure(tpl, "named_speakers",
+        claim = label,
+        name = if (identical(n, shown)) n else .fg_failure(tpl, "shown", name = n, label = shown),
+        speaker = shown,
+        original = n)
     }, character(1)), collapse = " "))
   }
 
@@ -2093,7 +2042,10 @@ fg_turns <- function(x) {
   # alone, an invitation such as "asked everyone" does not count.
   others_only <- length(claim$speakers) > 0L &&
     !any(claim$speakers %in% ctx$participant_labels)
-  if (.fg_universal_claim(claim$text, invitations = others_only)) {
+  if (isFALSE(ctx$english) || .fg_non_latin(claim$text)) {
+    check("universal", NA, "English group wording check not applied.")
+    if (!stated) check("silence", NA, "English silence check not applied.")
+  } else if (.fg_universal_claim(claim$text, invitations = others_only)) {
     cited_ok <- valid(c(claim$evidence, claim$context))
     items <- unique(unname(ctx$item_of[as.character(cited_ok)]))
     msgs <- ctx$msgs[ctx$msgs$message_id %in% unit$scope, , drop = FALSE]
@@ -2104,17 +2056,14 @@ fg_turns <- function(x) {
         evidence[ctx$item_of[as.character(evidence)] == k])]))
       lacking <- setdiff(spoke, cited_by)
       if (length(lacking)) {
-        missing <- c(missing, sprintf("%s on item %d", paste(lacking, collapse = ", "), k))
+        missing <- c(missing, .fg_failure(tpl, "item", speakers = paste(lacking, collapse = ", "), item = k))
       }
     }
     check("universal", length(items) > 0L && !length(missing), if (!length(items)) {
-      sprintf(paste0("%s speaks for the whole group but cites no message; cite a message ",
-                     "by every participant who spoke, say who held the view, or reword it ",
-                     "if it is not about the participants."), label)
+      .fg_failure(tpl, "universal_evidence", claim = label)
     } else {
-      sprintf(paste0("%s speaks for the whole group but cites no message by %s; cite them, ",
-                     "say who held the view, or reword it if it is not about the ",
-                     "participants."), label, paste(missing, collapse = "; "))
+      .fg_failure(tpl, "universal", claim = label,
+        missing = paste(missing, collapse = "; "))
     })
   }
 
@@ -2122,35 +2071,30 @@ fg_turns <- function(x) {
   if (!isTRUE(ctx$include_probes) && length(ctx$probe_ngrams)) {
     runs <- .fg_ngrams(claim$text)
     leaked <- runs[runs %in% ctx$probe_ngrams & !runs %in% ctx$transcript_ngrams]
-    check("probe_leak", !length(leaked), sprintf(
-      "%s repeats words from a private probe answer that were not said in the discussion (\"%s\").",
-      label, leaked[1]))
+    check("probe_leak", !length(leaked), .fg_failure(tpl, "probe_leak", claim = label, text = leaked[1]))
   }
   out()
 }
 
 .fg_check_ending <- function(claim, ctx, scope, check) {
+  tpl <- ctx$templates
   ending <- claim$ending
   label <- claim$label
-  if (!check("ending", !is.null(ending) && ending$how %in% .fg_summary_endings, sprintf(
-    "%s needs an \"ending\" whose \"how\" is \"concession\", \"moved_on\", or \"unresolved\".",
-    label))) return(invisible())
+  if (!check("ending", !is.null(ending) && ending$how %in% .fg_summary_endings, .fg_failure(tpl, "ending", claim = label))) return(invisible())
   if (identical(ending$how, "unresolved")) return(invisible())
   id <- ending$message_id
-  if (!check("ending", !is.na(id) && id %in% scope, sprintf(
-    "%s ends with \"%s\" but gives no message of this discussion for it.", label,
-    ending$how))) return(invisible())
+  if (!check("ending", !is.na(id) && id %in% scope, .fg_failure(tpl, "ending_message", claim = label, how = ending$how))) return(invisible())
   first <- suppressWarnings(min(claim$evidence))
   after <- !is.finite(first) || id > first
   who <- ctx$label_of[[as.character(id)]]
   if (identical(ending$how, "concession")) {
-    check("ending", who %in% claim$speakers && after, sprintf(
-      "%s ends with a concession in message %d, but that message is by %s and must be a later message by one of %s.",
-      label, id, who, paste(claim$speakers, collapse = ", ")))
+    check("ending", who %in% claim$speakers && after, .fg_failure(tpl, "concession",
+      claim = label,
+      id = id,
+      author = who,
+      speakers = paste(claim$speakers, collapse = ", ")))
   } else {
-    check("ending", identical(ctx$role_of[[as.character(id)]], "moderator") && after, sprintf(
-      "%s ends with the moderator moving on in message %d, which must be a later message by the moderator.",
-      label, id))
+    check("ending", identical(ctx$role_of[[as.character(id)]], "moderator") && after, .fg_failure(tpl, "moved_on", claim = label, id = id))
   }
   invisible()
 }
@@ -2160,9 +2104,10 @@ fg_turns <- function(x) {
 # for. A participant counts as covered only by a claim that reports what
 # they said, with a message of theirs as evidence.
 .fg_check_coverage <- function(claims, levels, unit) {
+  tpl <- unit$ctx$templates
   rows <- list()
   add <- function(check, passed, detail) {
-    rows[[length(rows) + 1L]] <<- list(check = check, passed = isTRUE(passed),
+    rows[[length(rows) + 1L]] <<- list(check = check, passed = passed,
                                        detail = if (isTRUE(passed)) NA_character_ else detail)
   }
   ctx <- unit$ctx
@@ -2182,28 +2127,24 @@ fg_turns <- function(x) {
   if (identical(by, "participant")) {
     ok <- any(vapply(claims, function(cl) identical(cl$unit, unit$key) && reports(cl, unit$key),
                      logical(1)))
-    add("coverage", ok, sprintf(paste0(
-      "The reply has no claim that reports what %s said; give at least one claim with ",
-      "\"unit\": \"%s\", %s among its speakers, and a message by %s as evidence."),
-      unit$key, unit$key, unit$key, unit$key))
+    add("coverage", ok, .fg_failure(tpl, "participant_coverage",
+      speaker = unit$key))
   }
   if (identical(by, "item")) {
     for (s in unit$item_speakers) {
       own <- ctx$msgs$message_id[ctx$msgs$label == s & ctx$msgs$message_id %in% unit$scope]
-      add("coverage", any(vapply(claims, reports, logical(1), s = s)), sprintf(paste0(
-        "The reply does not report %s, who spoke on this item (message %s); give a claim ",
-        "with %s among its speakers and a message by %s as evidence."), s,
-        paste0("#", own, collapse = ", "), s, s))
+      add("coverage", any(vapply(claims, reports, logical(1), s = s)), .fg_failure(tpl, "item_coverage",
+        speaker = s,
+        ids = paste0("#", own, collapse = ", ")))
     }
   }
   if (identical(by, "turn")) {
     lacking <- setdiff(as.character(unit$chunk), unit_of)
-    add("coverage", !length(lacking), sprintf("Message %s has no claim.",
-                                              paste(lacking, collapse = ", ")))
+    add("coverage", !length(lacking), .fg_failure(tpl, "turn_coverage", ids = paste(lacking, collapse = ", ")))
     for (level in unit$levels) {
       lacking <- setdiff(as.character(unit$chunk), in_level(level))
-      add("coverage", !length(lacking), sprintf(
-        "The \"%s\" list has no claim for message %s.", level, paste(lacking, collapse = ", ")))
+      add("coverage", !length(lacking), .fg_failure(tpl, "level_coverage", level = level,
+        ids = paste(lacking, collapse = ", ")))
     }
   }
   if (identical(by, "trajectory")) {
@@ -2212,17 +2153,18 @@ fg_turns <- function(x) {
       listed <- in_level(level)
       lacking <- setdiff(stages, listed)
       foreign <- setdiff(listed, stages)
-      add("coverage", !length(lacking), sprintf(
-        "The \"%s\" list has no claim for stage %s.", level, paste(lacking, collapse = ", ")))
-      add("coverage", !length(foreign), sprintf(
-        "The \"%s\" list includes claims for stage %s; it uses the stages %s.", level,
-        paste(foreign, collapse = ", "), paste(stages, collapse = ", ")))
+      add("coverage", !length(lacking), .fg_failure(tpl, "stage_coverage", level = level,
+        stages = paste(lacking, collapse = ", ")))
+      add("coverage", !length(foreign), .fg_failure(tpl, "stage_level",
+        level = level,
+        foreign = paste(foreign, collapse = ", "),
+        stages = paste(stages, collapse = ", ")))
     }
   }
   if (!identical(by, "disagreements")) {
     for (level in unit$levels) {
       add("coverage", length(levels[[level]]) > 0L,
-          sprintf("The \"%s\" list has no claim that passed the checks.", level))
+          .fg_failure(tpl, "empty_level", level = level))
     }
   }
   rows
@@ -2365,7 +2307,7 @@ fg_turns <- function(x) {
 # negation. `source` is the message or probe answer as recorded. Returns
 # whether it was found, the problem if it is not whole, its word count, and
 # the span cut from the source, with its character positions.
-.fg_match_quote <- function(quote, source) {
+.fg_match_quote <- function(quote, source, english = TRUE, tpl = get_default_prompt_templates()) {
   q <- .fg_normalize_span(quote)$text
   q <- gsub("^[\"']+|[\"']+$", "", q)
   parts <- strsplit(q, "\\s*[\\[(]?\\s*(\\.\\s?\\.\\s?\\.|\u2026)\\s*[\\])]?\\s*", perl = TRUE)[[1]]
@@ -2392,11 +2334,13 @@ fg_turns <- function(x) {
   }
   problem <- NA_character_
   negation <- "(?<![\\p{L}])(not|no|never|nor|neither|none|without|cannot)(?![\\p{L}])|n't\\b"
-  dropped <- gaps[grepl(negation, gaps, perl = TRUE)]
+  dropped <- if (length(gaps) && isTRUE(english) && !.fg_non_latin(source)) {
+    gaps[grepl(negation, gaps, perl = TRUE)]
+  }
   if (length(parts) > 1L && any(counts < 2L)) {
-    problem <- "has a part with fewer than 2 words between its \"...\" marks"
+    problem <- tpl$summary_failure_short_part
   } else if (length(dropped)) {
-    problem <- sprintf("leaves out \"%s\", which changes its sense", trimws(dropped[1]))
+    problem <- .fg_failure(tpl, "omitted_negation", text = trimws(dropped[1]))
   }
   starts <- src$pos[first]
   ends <- src$pos[last]
@@ -2473,7 +2417,7 @@ fg_turns <- function(x) {
     unknown = as.numeric(sum(is.na(calls$total_tokens))))
   meta$complete <- complete
   meta$failure <- failure
-  structure(list(
+  tables <- list(
     summaries = bind(summaries, .fg_summary_rows(NULL)),
     claims = bind(claims, claim_template),
     quotes = bind(quotes, .fg_quote_row(NULL)),
@@ -2483,9 +2427,16 @@ fg_turns <- function(x) {
                                      detail = character(), stringsAsFactors = FALSE)),
     rejected = bind(rejected, cbind(claim_template, reasons = character())),
     calls = calls,
-    turns = turns,
-    metadata = meta
-  ), class = c("focus_group_summary", "list"))
+    turns = turns)
+  if (length(source$segments) && !is.null(source$segments[[1]]$group_id)) {
+    ids <- vapply(source$segments, `[[`, integer(1), "group_id")
+    names(ids) <- meta$segments
+    for (key in names(tables)) {
+      tables[[key]]$group_id <- unname(ids[tables[[key]]$segment])
+    }
+  }
+  tables$metadata <- meta
+  structure(tables, class = c("focus_group_summary", "list"))
 }
 
 .fg_claim_row <- function(cl, unit = NULL, verdict = NULL, attempt = NA_integer_,
@@ -2653,8 +2604,8 @@ fg_turns <- function(x) {
 
 #' Print a Focus Group Summary
 #'
-#' Prints the unit, the lengths, the model, the numbers of calls, claims, and
-#' quotes, and the summaries at the shortest length asked for.
+#' Prints summaries at the shortest requested length, along with the unit,
+#' lengths, model, and numbers of calls, claims, and quotes.
 #' @param x A `focus_group_summary`.
 #' @param n Maximum number of summaries to print.
 #' @param ... Unused.

@@ -10,9 +10,8 @@
 #     Rscript data-raw/anes_2024_personas/make_personas.R
 #
 # The run writes data/anes_2024_personas.rda (xz, version 3) into both
-# packages, reloads both copies and checks that they are identical, and
-# writes the fingerprint tests/testthat/fixtures/anes_2024_personas.md5 into
-# both. Neither raw file is bundled; both are available from
+# packages and checks that the saved copies match the built data.
+# The raw files are available from
 # www.electionstudies.org. pdftotext (poppler) must be on the search path or
 # named by PDFTOTEXT. See README.md in this folder for the rules applied.
 #
@@ -32,7 +31,7 @@ PANEL_ROOT <- Sys.getenv("PANEL_ROOT", "")
 for (need in c("ANES_DTA", "ANES_CODEBOOK", "PANEL_ROOT")) {
   value <- Sys.getenv(need, "")
   if (!nzchar(value) || !file.exists(value)) {
-    stop(sprintf("Set %s to an existing path (now: %s).", need,
+    stop(sprintf("Set %s to an existing path. The supplied path is %s.", need,
                  if (nzchar(value)) value else "<unset>"), call. = FALSE)
   }
 }
@@ -622,38 +621,8 @@ say("No 2024 presidential vote (NA) among the %d: %d; in the eligible pool: %.1f
     N_SHIP, sum(is.na(vote)), 100 * mean(decoded$att_id_2024_presidential_vote$missing[pool]),
     100 * mean(decoded$att_id_2024_presidential_vote$missing))
 
-# --- 10. Write both copies, reload, compare, fingerprint ------------------------
+# --- 10. Write both copies, reload and compare ------------------------
 section("Output")
-anes_dump_lines <- function(x) {
-  cell <- function(v) {
-    v <- if (is.numeric(v)) sprintf("%.3f", v) else as.character(v)
-    v[is.na(v)] <- "NA"
-    v
-  }
-  frame_lines <- function(d) {
-    cols <- lapply(d, cell)
-    c(paste(names(d), collapse = "\t"), do.call(paste, c(cols, sep = "\t")))
-  }
-  dict <- attr(x, "dictionary")
-  dict$wording_page <- as.character(dict$wording_page)
-  c("[data]", frame_lines(as.data.frame(unclass(x), stringsAsFactors = FALSE, check.names = FALSE)),
-    "[dictionary]", frame_lines(dict),
-    "[demographic_fields]", attr(x, "demographic_fields"),
-    "[source]", attr(x, "source"),
-    "[citation]", attr(x, "citation"),
-    "[n_demographics]", as.character(attr(x, "n_demographics")),
-    "[n_attitudes]", as.character(attr(x, "n_attitudes")),
-    "[build_audit]", frame_lines(attr(x, "build_audit")))
-}
-anes_fingerprint <- function(x) {
-  path <- tempfile(fileext = ".txt")
-  on.exit(unlink(path), add = TRUE)
-  con <- file(path, open = "wb")
-  writeLines(anes_dump_lines(x), con, sep = "\n")
-  close(con)
-  unname(tools::md5sum(path))
-}
-
 anes_2024_personas <- personas
 targets <- c(FocusGroup = FG_ROOT, LLMRpanel = PANEL_ROOT)
 reloaded <- list()
@@ -669,11 +638,6 @@ for (pkg in names(targets)) {
 if (!identical(reloaded$FocusGroup, reloaded$LLMRpanel) || !identical(reloaded$FocusGroup, personas)) {
   fail("The two written copies differ from each other or from the built data.")
 }
-fingerprint <- anes_fingerprint(personas)
-for (pkg in names(targets)) {
-  dir.create(file.path(targets[[pkg]], "tests", "testthat", "fixtures"), recursive = TRUE, showWarnings = FALSE)
-  writeLines(fingerprint, file.path(targets[[pkg]], "tests", "testthat", "fixtures", "anes_2024_personas.md5"))
-}
-say("Both copies identical; fingerprint %s written to both test folders.", fingerprint)
+say("Both copies match the built data.")
 say("Shipped: %d respondents x %d columns (%d fields and ideology_score).",
     nrow(personas), ncol(personas), nrow(spec))

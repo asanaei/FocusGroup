@@ -11,24 +11,18 @@ speakers, and stores each message in a structured conversation log. It can
 also hold an imported transcript for analysis.
 }
 \details{
-\code{\link[=run_focus_group]{run_focus_group()}} accepts phase counts or ordered moderator instructions
-and returns a structured \code{focus_group_result}. For direct construction,
-create \link{FGAgent} objects and a \link{ConversationFlow}, then pass them to
-\link{FocusGroup}. Built-in flows are constructed with
-\code{\link[=create_conversation_flow]{create_conversation_flow()}}.
+\code{\link[=run_focus_group]{run_focus_group()}} runs a guide with a prepared roster or with participants
+built from respondent data. Its default roster draws from a United States
+survey. \code{\link[=run_focus_group_arms]{run_focus_group_arms()}}
+compares continuations of a shared discussion. See \code{\link[=run_focus_group]{run_focus_group()}}
+for the design choices and limits of a simulation.
 
-\code{\link[=create_agents]{create_agents()}}, \code{\link[=create_agents_from_data]{create_agents_from_data()}}, and
-\code{\link[=create_agents_from_survey]{create_agents_from_survey()}} construct agents from direct personas or
-respondent records. \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} imports an existing
-transcript without generating new turns.
+Use \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} to import a transcript and
+\code{\link[=analyze_focus_group]{analyze_focus_group()}} for offline statistics. \code{\link[=summarize_focus_group]{summarize_focus_group()}}
+asks a model for claims with citations to the discussion.
 
-Model calls require an explicit \code{config} built with \code{\link[LLMR:llm_config]{LLMR::llm_config()}}.
-The high-level runner and agent constructors accept \code{.runner}, an optional
-function used instead of live model calls. It uses a request and response
-data-frame format.
-Descriptive analysis of an imported transcript does not require a provider
-call. Model summaries and thematic analysis are opt-in through an explicit
-\code{config}.
+\code{\link[LLMR:llm_config]{LLMR::llm_config()}} selects a model. A prepared roster can supply
+the configuration. Pass a function as \code{.runner} for scripted replies.
 }
 \seealso{
 Useful links:
@@ -40,7 +34,13 @@ Useful links:
 
 }
 \author{
-Ali Sanaei \email{sanaei@uchicago.edu}
+\strong{Maintainer}: Ali Sanaei \email{sanaei@uchicago.edu}
+
+Authors:
+\itemize{
+  \item Ali Sanaei \email{sanaei@uchicago.edu}
+}
+
 }
 \keyword{focus-group}
 \keyword{internal}

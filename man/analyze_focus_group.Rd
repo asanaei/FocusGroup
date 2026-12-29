@@ -15,22 +15,23 @@ analyze_focus_group(
 )
 }
 \arguments{
-\item{focus_group_result}{A \code{FocusGroup} object or \code{focus_group_result}. A
-result whose \code{focus_group} is \code{NULL}, as one saved without its session
-object, is read back with \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}.}
+\item{focus_group_result}{A \code{FocusGroup} object or \code{focus_group_result}.
+Results with a \code{NULL} \code{focus_group}, such as those saved without the
+session object, are read with \code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}.}
 
 \item{num_topics}{Integer number of topics for topic modeling.}
 
 \item{include_plots}{Logical. Attempt the four descriptive plots.}
 
-\item{speakers}{Whose turns the text statistics describe:
-\code{"participants"} (default) excludes the moderator's scripted turns;
-\code{"all"} keeps them. The transcript itself always retains every turn.}
+\item{speakers}{Speakers whose turns the text statistics describe.
+\code{"participants"} (default) excludes the moderator when there are other
+speakers and includes outside voices. \code{"all"} includes the moderator.
+The original transcript keeps every turn.}
 
-\item{language}{Language of the transcript (default \code{"en"}). The
-TF-IDF stop-word list and the readability formula are English-specific,
-so those components are skipped, with a note in \code{issues}, for any other
-value.}
+\item{language}{Language of the transcript (default \code{"en"}). The topic and
+TF-IDF stop-word lists and the readability formula use English. These
+components are skipped for any other value or for non-Latin text, with a
+note in \code{issues}.}
 
 \item{config}{Optional explicit \code{LLMR::llm_config}. When supplied, thematic
 analysis and a model summary are generated.}
@@ -39,20 +40,20 @@ analysis and a model summary are generated.}
 model analyses.}
 }
 \value{
-A \code{focus_group_analysis} containing the returned analysis
-components, \code{basic_stats}, \code{topics}, \code{tfidf}, \code{readability}, \code{themes},
-\code{model_summary}, and \code{plots}, and an \code{issues} table with columns
-\code{component} and \code{reason} for the components that were skipped or failed.
+A \code{focus_group_analysis} with components \code{basic_stats}, \code{topics},
+\code{tfidf}, \code{readability}, \code{themes}, \code{model_summary}, and \code{plots}. Its
+\code{issues} table has columns \code{component} and \code{reason} for components that
+were skipped or failed.
 }
 \description{
 Runs descriptive analyses offline. Thematic analysis and a model-generated
-summary are opt-in and run only when \code{config} is supplied.
+summary run only when \code{config} is supplied.
 }
 \details{
-The two model analyses add their usage to the token fields of the
-\code{FocusGroup} object, including calls made before one of them fails. The
-\code{usage} component of a \code{focus_group_result} passed in is not changed: it
-records the session as run. An error from a model analysis is not caught.
+The two model analyses add their token usage to the \code{FocusGroup} object,
+including usage from calls made before an analysis fails. The \code{usage}
+component of a supplied \code{focus_group_result} is unchanged and records the
+session as run. An error from a model analysis is not caught.
 }
 \examples{
 transcript <- data.frame(

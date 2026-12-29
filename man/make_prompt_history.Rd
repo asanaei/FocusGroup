@@ -8,7 +8,8 @@ make_prompt_history(
   log,
   n_recent = NULL,
   include_summary = NULL,
-  max_tokens_history = 64000L
+  max_tokens_history = .fg_prompt_window_tokens,
+  templates = get_default_prompt_templates()
 )
 }
 \arguments{

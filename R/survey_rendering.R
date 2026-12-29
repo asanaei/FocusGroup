@@ -1,9 +1,5 @@
-# Rendering of survey answers into persona text, and the rendering report.
-#
-# Every requested field and item of every persona is rendered by one of the
-# rules below and recorded in a report, so that nothing a respondent said is
-# left out or replaced without a record. `.fg_render_column()` applies the
-# rules to a whole column; the constructors keep the rows they draw.
+# The renderer processes one survey column at a time. The report keeps the
+# rendered values and omissions for the respondents in the draw.
 
 # One row of a data frame as a named list of its non-missing values, as
 # character. drop = FALSE matters: a single-column frame would otherwise
@@ -285,14 +281,9 @@
               lo_label = .fg_label_body(ends$lo_label),
               hi_label = .fg_label_body(ends$hi_label),
               value = .fg_number_text(x))
-  # regmatches<- inserts the labels literally; gsub() would read a backslash
-  # in a label as an escape.
-  for (name in names(values)) {
-    at <- gregexpr(paste0("{", name, "}"), template, fixed = TRUE)
-    if (at[[1]][1] > 0) {
-      regmatches(template, at) <- list(rep(values[[name]], length(at[[1]])))
-    }
-  }
+  at <- gregexpr("\\{[^{}]*\\}", template)
+  keys <- gsub("[{}]", "", regmatches(template, at)[[1]])
+  regmatches(template, at) <- list(unname(values[keys]))
   template
 }
 
@@ -638,14 +629,8 @@
   .fg_bind_report(pieces)
 }
 
-# Confirm the report against each agent's persona text. Every answer recorded
-# as shown must appear as a whole field under the question recorded for it,
-# bounded by the persona's own delimiters, and no field recorded as dropped
-# may appear. The delimiters are those of generate_persona(): demographics
-# read "Background: q: v; q: v." (labeled style) or "Your background: ..."
-# (paragraph style); items read "Question: q\n  Answer: v\n" or
-# "said: q -- v; q -- v.". A mismatch is an error in the package, and the
-# report would otherwise misdescribe the persona.
+# Match whole question-and-answer fields using the persona's delimiters.
+# A matching phrase inside a longer answer does not count as a field.
 .fg_check_report <- function(report, agents) {
   if (!nrow(report)) return(invisible(report))
   heads <- function(kind, q) {
@@ -766,43 +751,41 @@
 
 #' Report how each persona was rendered
 #'
-#' Returns the record, kept with a roster, of how every requested demographic
-#' field and survey item was rendered into each participant's persona: the
-#' text shown, or the reason it was left out. Rosters built from respondent
+#' Reports how each requested demographic field and survey item was used in
+#' each participant's persona. The report records the text shown or why the
+#' field or item was left out. It is kept with rosters built from respondent
 #' records by [create_agents_from_survey()], [create_agents_from_data()], and
-#' [create_agents()] carry the report; check it before a session runs.
+#' [create_agents()].
 #'
-#' A field is "rendered" when the persona states it as the source gives it.
-#' It is a "fallback" when the persona shows it in a form that needs
-#' checking: a code that has no value label, shown as the code; a label
-#' exactly 80 characters long, which some survey releases (the ANES 2024 Stata
-#' file among them) produce by cutting longer labels; or the label of a
-#' negative code that does not match `na_strings`, where the release may use
-#' negative codes for missing data; or a field of a supplied record that
-#' holds several values, of which the persona shows the first. It is
-#' "dropped" when the persona leaves it out, which happens when there is no
-#' answer to show: no value, a value whose label is a missing-data label or
-#' is empty, a text value that is a missing-data label (see Rendering
-#' answers in [create_agents_from_survey()]), a negative code without a
-#' label, an SPSS user-defined missing value, a record field that does not
-#' hold a single value, or a variable that is not in the file. An identifier
-#' is dropped too, with the reason "identifier column": a column whose name
-#' identifies respondents (`id`, `caseid`, `respondent_id`, `respid`,
-#' `persona_id`, `uid`, `record_id`, `row_id`, `ResponseId`,
-#' `participant_id`, `subject_id`, `user_id`, `PROLIFIC_PID`, `workerId`,
-#' `caseno`, or `QKEY`, in any case and with or without separators, as in
-#' `ID` or `CaseID`), or, among the items
-#' [create_agents_from_survey()] chooses when `survey_vars` is `NULL`, a
-#' variable that looks like a case ID, as described there. The agents
-#' would otherwise read the respondent's ID; the roster keeps it in
-#' `source_ids`.
+#' The report marks fields shown in the persona as "rendered" or "fallback".
+#' It uses "fallback" for an unlabeled category code displayed as a code.
+#' It also flags file labels of exactly 80 characters, including scale labels,
+#' and negative codes with file labels that do not match `na_strings`. See
+#' Rendering answers in [create_agents_from_survey()].
+#'
+#' A field of a supplied record with several values is a "fallback" when
+#' the persona shows its first value. The persona drops the field if its
+#' first element is missing, blank, or lacks a single value. The report marks
+#' any field omitted from the persona as "dropped" and gives the reason.
+#'
+#' Identifiers are also dropped with the reason "identifier column". These
+#' include columns whose names identify respondents (`id`, `caseid`,
+#' `respondent_id`, `respid`, `persona_id`, `uid`, `record_id`, `row_id`,
+#' `ResponseId`, `participant_id`, `subject_id`, `user_id`, `PROLIFIC_PID`,
+#' `workerId`, `caseno`, or `QKEY`), in any case and with or without
+#' separators, as in `ID` or `CaseID`. They also include variables that look
+#' like case IDs among the items [create_agents_from_survey()] chooses when
+#' `survey_vars` is `NULL`, as described there. The agents would otherwise
+#' read the respondent's ID. File and data frame constructors keep recognized
+#' identifier columns in `source_ids`. The report can contain identifiers in
+#' `code` even when the persona omits them.
 #'
 #' @param x A roster returned by one of the constructors, a [FocusGroup]
 #'   built from such a roster, or the result of [run_focus_group()].
 #' @return A data frame with one row per participant and rendered field or
-#'   item, in the order requested. A variable requested more than once has
-#'   one row, and a sampling-weight column, which is never rendered, has
-#'   none. The columns are:
+#'   item, in the order requested. For survey files, a repeated request for a
+#'   variable counts once among demographic fields and once among survey items.
+#'   A sampling-weight column has no row. It has these columns.
 #'   \describe{
 #'     \item{agent_id}{The participant ID.}
 #'     \item{kind}{`"demographic"` or `"item"`.}
@@ -824,7 +807,7 @@
 #'     \item{template}{For an answer shown on a scale, the `scale_template`
 #'       used; `NA` otherwise.}
 #'   }
-#'   The call stops when `x` carries no report, as for a roster built from
+#'   The function stops when `x` has no report, as with a roster built from
 #'   supplied persona text or a list subset from a roster.
 #' @examples
 #' toy <- data.frame(
@@ -845,6 +828,9 @@
 #' report[, c("agent_id", "variable", "text", "status")]
 #' @export
 persona_rendering_report <- function(x) {
+  if (inherits(x, "focus_group_result") && is.data.frame(x$metadata$rendering_report)) {
+    return(x$metadata$rendering_report)
+  }
   agents <- if (inherits(x, "focus_group_result")) {
     x$focus_group$agents
   } else if (inherits(x, "FocusGroup")) {

@@ -7,248 +7,217 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r, include=FALSE}
-knitr::opts_chunk$set(eval = FALSE)
+## Choose the participants and the wording
+
+By default, `run_focus_group()` draws six participants from a pool of
+100 respondents selected for diversity. Their demographic fields come
+from the 2024 American National Election Studies, a United States survey. To
+include answers about a particular issue, select the columns you want
+from `FocusGroup::anes_2024_personas` and pass the roster as `agents`.
+
+You can also supply your own data. Check the text each participant will
+see before you run the group.
+
+```{r roster}
+library(FocusGroup)
+config <- LLMR::llm_config("openai", "gpt-5.4-nano")
+people <- data.frame(occupation = c("Teacher", "Nurse"),
+                     shift = c("Day", "Night"))
+agents <- create_agents_from_data(people, 2, config,
+                                  demographic_cols = names(people))
+persona_rendering_report(agents)[, c("agent_id", "question", "text", "status")]
 ```
 
-# Architecture
+The roster includes a moderator. Each session copies the agents and keeps
+their individual model settings. The moderator's configuration also
+supplies the summary model unless you pass a separate `config`.
 
-FocusGroup supports the design and examination of moderated discussions before
-fieldwork. Researchers can compare moderator guides, participant sources, and
-speaker-selection rules while retaining one transcript format for analysis. A
-generated transcript describes the specified session and does not estimate
-population attitudes.
+The default wording encourages participants to offer different views and
+asks the moderator to question quick agreement. This can make disagreement
+more common. Use `prompt_templates = "plain"` to see how much those cues
+matter. Both sets ask for two to five sentences. Some built-in questions
+also differ, so supply the same guide in both conditions to hold it fixed.
 
-Most studies can begin with `run_focus_group()`. This article explains the
-underlying objects for researchers who need direct construction, offline
-execution, or custom turn-taking rules.
+## Run a guide offline
 
-`FGAgent` represents a participant or moderator and generates that agent's
-turns. Its model configuration is stored in the `config` field.
-`ConversationFlow` is the base class for custom turn-taking rules.
-`FocusGroup` advances the moderator guide and records each message. LLMR
-supplies model configurations and provider calls.
+A guide lists phases in order. Numeric counts select built-in lines.
+With `moderator_verbatim = TRUE`, the moderator reads your text exactly
+and makes no model call. Here a function supplies the two replies so
+you can check the order of turns without contacting a provider.
 
-## Main functions
+```{r session}
+guide <- list(Engagement = "Which library hours would you use?")
+scripted <- function(experiments, ...) {
+  system <- experiments$messages[[1]][[1]]$content
+  experiments$response_text <- if (grepl("Teacher", system, fixed = TRUE)) {
+    "I could come after school."
+  } else {
+    "I'd stop by after my shift in the morning."
+  }
+  experiments$finish_reason <- "stop"
+  experiments
+}
+result <- run_focus_group(
+  "Library hours", agents = agents, guide = guide,
+  flow = "round_robin", moderator_verbatim = TRUE,
+  prompt_templates = "plain", seed = 110, verbose = FALSE,
+  final_summary = FALSE, .runner = scripted
+)
+result
+result$focus_group
+result$transcript[, c("message_id", "round", "item", "speaker_id", "handle", "text")]
+```
 
-`run_focus_group()` is the single high-level session runner. It requires an
-explicit `config`, constructs the roster and flow, performs a call-count
-preflight, runs the guide, and returns a `focus_group_result`.
+The first row lists the roster. Each guide item starts a round. The
+opening and closing have no participant replies. The other phases allow
+two replies per question by default, plus replies to calls on silent
+participants. The printout counts the roster as a message.
+`LLMR::diagnostics()` leaves it out.
 
-Its main arguments are consistent with the other package entry points:
+```{r records}
+result$routing[, c("turn", "rule", "selected_id", "message_id")]
+result$calls[, c("call_id", "call_type", "message_id", "finish_reason")]
+LLMR::diagnostics(result)
+cat(LLMR::report(result))
+```
 
-- `n_participants` is the participant count, excluding the moderator.
-- `guide` is a named vector or list of phase counts or moderator scripts.
-- `flow` selects the speaker-selection rule.
-- `message_mode` selects role-flipped or flat message construction.
-- `config` is the model configuration, and `admin_config` is the group-level
-  configuration on direct `FocusGroup` construction.
-- `.runner`, when supplied, is an optional function used instead of live model
-  calls.
+The scripted replies have no token counts or served model ID. Check
+`result$usage$unknown` before using the totals. A positive count means
+the totals are lower bounds. The count itself can be `NA` after an error.
+For a live call, look up the served model and any changes to the request
+by call ID in `attr(result$calls, "response")`.
 
-The package supplies three built-in flow modes: `"round_robin"`,
-`"probabilistic"`, and `"desire_based"`. Construct them with
-`create_conversation_flow()`. Their implementation classes are internal.
-`ConversationFlow` remains public so packages and researchers can define new
-selection rules.
+## Decide who speaks
 
-`create_agents()`, `create_agents_from_data()`, and
-`create_agents_from_survey()` return agent-ID-keyed lists that include the
-moderator `MOD`. Each requires an explicit `config` because the returned agents
-can generate model output.
+Round robin rotates through the roster. The probabilistic rule draws
+a speaker with weights that fall to zero after a turn and recover as
+others speak. Neither rule needs model calls to choose a speaker.
 
-`focus_group_from_transcript()` creates a `FocusGroup` from an existing
-transcript without generating new turns. `moderator_id` identifies the
-moderator when known. If it is omitted, a speaker named exactly `mod`,
-`moderator`, `facilitator`, or `interviewer` (in any case) is the moderator.
-When no speaker matches, the importer says so and analyzes every speaker as a
-participant.
+The default, `"desire_based"`, asks eligible participants to rate their
+wish to speak from 0 to 10. The highest score wins even below the
+threshold. Ties break at random. With several participants, the last
+speaker sits out until another participant or the moderator speaks.
+If scoring fails, the session warns once and uses the valid scores. If
+none are valid, it draws uniformly. Set `on_desire_failure = "error"`
+to stop instead.
 
-## Offline execution and replay
+A direct question such as "P2, which hours work for you?" gives P2
+the next ordinary turn. At the first, middle and last discussion items,
+the moderator also calls on each participant who has been silent since
+the last such point. Set `call_on_silent = "none"` to turn this off.
+The routing table distinguishes `"addressed"` and `"called_on"` turns.
+Neither requires a score.
 
-The `.runner` argument accepts an optional function for offline tests or replay
-that uses the request and response data-frame format used across LLMR. The
-package calls `.runner(experiments, ...)`, where `experiments` is a data frame
-with `config` and `messages` list-columns. The function returns those rows with
-at least `response_text`; it may also return `response_id`, token counts,
-`success`, and related diagnostics.
+## Compare continuations
 
-The function handles moderator, participant, desire-scoring, and summary
-requests. This format permits an archive replay function to execute a full
-session without a live provider. A configuration remains explicit and is
-recorded with the experiment so readers can see how it was run.
+A session file holds one discussion. It omits the model configurations
+and the messages sent with each call. Keep it private because it can
+contain survey identifiers in the rendering report and private answers.
 
-## Running a session
+```{r save}
+path <- tempfile(fileext = ".fg.jsonl")
+writeLines(format(result), path)
+saved <- focus_group_from_transcript(path)
+fg_turns(saved)[, c("message_id", "speaker_id", "words")]
+```
 
-`FocusGroup$run_simulation()` first records the participant roster as a
-`System` message. It then reads `question_script` in order. For each entry, the
-moderator generates one message. Question phases call
-`select_next_speaker()` and collect no more than
-`max_participant_responses` participant messages, followed at a call-on point
-by the replies of the participants the moderator calls on. Opening and closing
-phases do not collect participant responses.
+To change what the first participant says, branch just before turn 1.
+The control generates that turn again. In the other arm the supplied
+line counts as P1's turn. Each arm continues through the remaining guide.
+The scripted P2 gives the same reply in both arms.
 
-The round-robin mode cycles through participants. The probabilistic mode
-samples from speaking propensities. The desire-based mode asks eligible
-participants for model-produced scores and selects among eligible candidates;
-it passes over the participant who spoke just before, and a moderator line in
-between ends that exclusion, so whoever closed one question may open the next.
-A score is read from the reply's final answer, never from reasoning the
-model returns with it. A desire score that cannot be obtained, after one retry
-with a larger budget, stops the session with an error of class
-`focusgroup_desire_failure`. With `on_desire_failure = "random"` the session
-continues instead: the speaker is chosen among the participants with valid
-scores by the same rule, or by a uniform draw when none has one, and the
-failure is recorded in the message metadata. A failure is never recorded as a
-score of zero.
+```{r arms}
+comparison <- run_focus_group_arms(
+  saved, config,
+  arms = list(control = NULL,
+              objection = fg_injection("Evenings cost too much.",
+                                       fg_before_turn(1), from = "P1")),
+  n_groups = 2, seed = 110, final_summary = FALSE,
+  verbose = FALSE, .runner = scripted
+)
+comparison
+fg_turns(comparison)[, c("group_id", "segment", "message_id", "speaker_id", "rule")]
+```
 
-Two kinds of turn are given without the flow. When a moderator line puts its
-last question to one participant by handle ("P3, do you agree?", "Could you
-say more, P3?"), that participant takes the next turn. When the discussion of
-a call-on item ends (`call_on_silent`, by default the first, middle, and last
-question), the moderator calls on each participant who has not spoken since
-the previous such point, in roster order: a fixed line, delivered with no model
-call, then the participant's reply, with no desire score. Krueger (2002)
-describes the opening question of a focus group as a round robin; the first
-point gives every participant a turn during the first question. Both kinds of
-turn count as participant turns, for `max_participant_responses` (an
-addressed turn) and for `fg_before_turn()`, and the flow's state is updated
-after them as after its own picks. Round robin keeps its place in the
-rotation, and passes over the participant who has just spoken when the
-rotation comes to them, so that no one speaks twice in a row.
+A recorded discussion fixes the messages before the branch across
+groups. Pass a topic instead to run a separate discussion up to the
+branch for each group. Compare arms within groups. Turns from the
+same group share a history.
 
-The loop stops when the script is exhausted, `num_rounds` is reached, or the
-last closing entry is processed. It stores a final summary in `final_summary`,
-unless the session runs with `final_summary = FALSE`.
-The summary is not appended to `conversation_log`.
+A private question at the branch comes before the inserted message.
+Later answers appear separately for each arm. The answers stay out of
+the discussion. With a scale, an ambiguous answer such as "3 or 4"
+gets one more chance. If the answer remains unclear, `value` is `NA`.
 
-The agents see each other under handles: participants as `P1`, `P2`, ... in
-roster order and the moderator as `Moderator` by default. Every prompt, the
-desire scores, probes, and the interim summary among them, is built from one
-view of the log in which each speaker appears under its handle, and each
-participant's system message names its own. The log keeps the agent IDs.
+```{r probes}
+rating <- fg_probe("How useful are evening hours, from 1 to 7?",
+                   at = list(fg_before_turn(1), "end"), scale = c(1, 7))
+rating
+```
 
-Krueger, R. A. (2002). *Designing and Conducting Focus Group Interviews*.
-University of Minnesota.
+## Run with a model
 
-A `FocusGroup` object runs once. Calling `run_simulation()` on an object that
-has already run raises an error. Construct a new object for another full
-session. To continue a recorded session under other histories, pass it to
-`run_focus_group_arms()`, as described below; the continuation experiment in
-`run_focus_studio()` compares one next message.
+[Set up a model](https://asanaei.github.io/LLMR/articles/setup.html)
+before running the following call. It sends the personas and discussion
+to the provider. The seed controls sampling and turn selection. Model
+replies can vary. The private LLMR log keeps the requests and raw
+responses. With `reuse = TRUE`, a rerun reads matching replies and
+sends requests the log cannot answer. Use `reuse = "only"` to prevent
+any calls to the provider.
 
-A message can also be placed into a running session: `fg_injection()`
-describes it and the point where it goes, after the moderator's line for a
-guide item (`fg_after_item()`), before a participant turn
-(`fg_before_turn()`), or before the closing line (`"before_closing"`). `run_focus_group_arms()` runs the session to that point
-once, copies the whole session there, and continues each copy to the end
-under its own arm, so the arms share every message before the injection.
-`fg_probe()` asks each participant a private question at stated points; the
-answers are saved apart from the transcript and never enter the discussion.
-With `scale = c(1, 7)`, each answer is also read as one whole number from 1 to
-7 into the `value` column of `probes`; an answer from which no single number
-on the scale can be read, such as "3 or 4" or "6/10", is re-asked once, and
-stays `NA`, with a warning, when the re-ask gives none either.
+```{r live, eval = FALSE}
+previous <- LLMR::llm_log_enable("hours.jsonl", reuse = TRUE)
+live <- tryCatch(
+  run_focus_group("Library hours", agents = agents, guide = guide,
+                  moderator_verbatim = TRUE, probes = rating, seed = 110),
+  finally = LLMR::llm_log_enable(previous)
+)
+live$probes[, c("point", "agent_id", "answer", "value")]
+```
 
-An injection from a participant's ID or handle at `fg_before_turn(t)` is that
-participant's turn `t`, said as written with no model call. It is recorded
-with the routing rule `"injected"` and takes the place of the turn the session
-was about to give: the flow's pick, a turn the moderator's question addressed,
-or the reply to a call-on line.
+FocusGroup adds no temperature or output cap. A model that reasons may
+use part of a cap for reasoning. A capped empty or cut-off answer can
+trigger one extra call. The default session estimate of 112 includes
+a possible interim summary and excludes these retries. The live run
+stops before sending if the estimate exceeds `max_calls` (120 by
+default) unless you set `confirm = TRUE`.
 
-`run_focus_group_arms()` also continues a recorded session. Given a
-`focus_group_result` or a `FocusGroup` as its first argument, and arms that
-branch at `fg_before_turn(t)`, it reads the record into a new object, sets the
-engine to the state it was in just before turn `t` (the guide item and its
-stage, the turns given on it, the call-on queue, an addressed participant, the
-question and the interim summary in force, and the turn-taking rule's state),
-and runs each arm from there with the configuration supplied. The messages
-before turn `t` are the shared prefix. An arm that is `NULL` regenerates turn
-`t` and what follows; under round robin, with a model that answers the same
-messages the same way, it repeats the record. A human transcript read with
-`focus_group_from_transcript()` can be continued once its participants have
-personas; its later moderator lines are delivered as recorded.
+If a turn fails, catch `focusgroup_incomplete_session` and inspect
+`e$partial`. A failed final summary warns and leaves `summary` as `NA`.
+The studio also lets you stop between turns and download the sessions
+with an LLMR log. Run `source("rebuild.R")` in the unzipped folder to
+rebuild the tables offline.
 
-## Messages and prompts
+## Change the messages or the turn rule
 
-The default `message_mode = "roleflip"` presents an agent's prior messages as
-assistant messages and labels other speakers' messages as user messages.
-`message_mode = "flat"` places the transcript in one user message. The selected
-mode is recorded with the session.
+In `"roleflip"` mode a participant sees its own earlier turns as
+assistant messages and other speakers' turns as labeled user messages.
+The default history limit is an estimated 64,000 tokens at four
+characters per token. This can underestimate usage for non-Latin
+scripts. The latest message always stays.
 
-`get_default_prompt_templates()` returns only templates supported by package
-operations. Pass named replacements through `prompt_templates` in
-`FocusGroup$new()`. A custom participant template containing
-`{{conversation_history}}` or `{{persona_description}}` uses the flat message
-path.
+In `"flat"` mode the participant reads the recent transcript in one user
+message. A turn template containing `{{conversation_history}}` or
+`{{persona_description}}` also uses that form. A named list replaces
+individual entries in `get_default_prompt_templates()`. FocusGroup
+fills placeholders once and leaves braces in inserted text alone.
 
-## Stored data
+Use the R6 classes to set a custom threshold or implement a rule by
+subclassing `ConversationFlow` and defining `select_next_speaker()`.
+Direct construction makes no calls. The object's `run_simulation()`
+method runs once and has no `max_calls` check.
 
-`conversation_log` is an ordered list of message records. Each record has a
-unique integer `message_id`, the moderator cycle in `round`, the guide item
-in `item`, `phase`, the agent ID in `speaker_id`, and the label the agents saw
-in `handle`. Moderator and participant messages responding to the same
-question share a round. A generated message also records what the provider returned about the
-call, such as its response identifier, finish reason, and token counts, with
-the provider and model that produced it.
-
-`run_focus_group()` exposes this log as the `transcript` data frame in its
-result. A `focus_group_result` always has these fields:
-
-- `focus_group`: the underlying R6 object.
-- `transcript`: one row per logged message.
-- `summary`: the final model summary.
-- `participants`: a data frame describing the roster.
-- `usage`: token use in LLMR's `sent`, `rec`, and `total` vocabulary, with
-  `unknown`, the number of calls whose usage was incomplete. Unreported counts
-  are unknown rather than zero, so the totals are lower bounds when `unknown`
-  is positive; `unknown` is `NA` when that number cannot be determined, as
-  after a call that raised an error.
-- `metadata`: `topic`, `purpose`, `flow`, `message_mode`, `n_participants`,
-  `estimated_calls`, `provider`, `model`, `complete`, and `failure`, with no
-  credentials. `complete` is `FALSE` for a session that stopped early, and
-  `failure` then records the phase and the error message.
-
-When a model call fails during `run_simulation()`, `run_focus_group()` raises
-an error of class `focusgroup_incomplete_session`. Its `partial` field is a
-`focus_group_result` built from the messages logged before the failure, its
-`phase` field names the phase that was running, and its `parent` field holds
-the original error. A failed final summary is the exception: it produces a
-warning and a complete result whose `summary` is `NA`.
-
-The class has a concise print method. `FocusGroup` also has a concise S3 print
-method for direct R6 objects.
-
-`format(result)` writes the result as the lines of a session file, one JSON
-object per line, each one row of a table of the result:
-`writeLines(format(result), "session.fg.jsonl")`. The file holds no model
-configuration, key, endpoint, or runner, and `focus_group_from_transcript()`
-reads it back into a new `FocusGroup` with every setting and record, so that
-it can be analyzed, replayed with `fg_player()`, or continued. `saveRDS()` of
-a result, by contrast, keeps `focus_group`, with its configuration and runner.
-The file `system.file("fg-session-spec.md", package = "FocusGroup")` describes
-the format for converting a transcript by hand or with a language model.
-
-## Analysis
-
-`FocusGroup$analyze()` and the descriptive text methods operate on the stored
-log. `analyze_focus_group()` collects the principal analyses in a
-`focus_group_analysis` with these returned components: `basic_stats`, `topics`,
-`tfidf`, `readability`, `themes`, `model_summary`, `plots`, and `issues`.
-
-Missing optional packages and unsuitable data produce empty components with
-consistent columns where the result is tabular, and an explanatory row in
-`issues`. `plots` is an empty list when ggplot2 is unavailable. Descriptive
-analyses run offline. Thematic analysis and model summaries run only when
-`analyze_focus_group()` receives an explicit `config`. A requested model
-analysis that encounters a provider failure raises the provider condition.
-
-## Extending the package
-
-To add a turn-taking rule, subclass `ConversationFlow` and implement
-`select_next_speaker()`. Override `update_state_post_selection()` when the rule
-keeps state, and `note_moderator_turn()` when a moderator line should change
-it. An extension can construct its class directly; built-in modes
-remain available through `create_conversation_flow()`.
-
-See the function and class help pages for argument defaults and return values.
+```{r direct}
+flow <- create_conversation_flow("desire_based", agents, "MOD",
+                                 flow_params = list(min_desire_threshold = 4))
+group <- FocusGroup$new(
+  topic = "Library hours", purpose = "Pilot the question.",
+  agents = agents, moderator_id = "MOD", turn_taking_flow = flow,
+  question_script = list(list(phase = "engagement_question",
+                              text = guide$Engagement)),
+  prompt_templates = list(
+    participant_turn_instruction = "Answer in two sentences. {{current_moderator_question}}"
+  )
+)
+group$prompt_templates$participant_turn_instruction
+```

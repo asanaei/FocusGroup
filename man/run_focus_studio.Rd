@@ -2,58 +2,67 @@
 % Please edit documentation in R/gui.R
 \name{run_focus_studio}
 \alias{run_focus_studio}
-\title{Launch the FocusGroup Shiny GUI}
+\title{Launch the FocusGroup studio}
 \usage{
 run_focus_studio(...)
 }
 \arguments{
-\item{...}{Passed to \code{shiny::runApp()}.}
+\item{...}{Arguments for \code{\link[shiny:runApp]{shiny::runApp()}}.}
 }
 \value{
-Invisibly, the value of \code{shiny::runApp()}; called for the side
-effect of starting the app.
+The function starts the app and returns the value of
+\code{\link[shiny:runApp]{shiny::runApp()}} invisibly.
 }
 \description{
-A point-and-click front end with three tabs. Run a focus group starts a fresh
-moderated session live from a topic and a handful of participants, shows the
-transcript, and offers a complete \code{.rds} session and transcript CSV.
-Analyze accepts a finished run, saved session, CSV, or bundled example and
-runs the package's descriptive analyses offline; thematic analysis and a
-model summary are optional live actions. The continuation experiment takes a
-saved focus group up to a message and compares repeated next-message
-responses under one control history and several labeled treatment histories.
-Running and the continuation experiment generate text and need an API key;
-analysis works offline.
+Run a moderated discussion or analyze a transcript in a browser.
+The studio uses shiny, bslib, DT, zip and LLMR.shiny. Demo mode shows a
+bundled example without calling a model. Live actions use the model and
+settings from the sidebar. Leave temperature or the output cap blank to
+omit that setting. The default templates encourage dissent, while the
+plain set omits cues about agreement and style.
 }
 \details{
-The GUI is optional. It needs the suggested packages shiny, bslib, DT, and
-LLMR.shiny; install them first. Keys are read from environment variables only,
-never pasted into the app.
+The studio calls \code{\link[=run_focus_group]{run_focus_group()}} with the guide in the editor and asks
+you to confirm runs above 50 calls. The limit includes one possible retry
+per capped reply. The studio checks for a stop between turns. A stop or a
+failed turn leaves the incomplete session available alongside any finished
+groups or arms. The usage tile counts the requests sent. When usage data
+are missing, token totals are lower bounds. Results remain available if an
+accounting error occurs.
 
-The Studio needs LLMR.shiny 0.1.3 or later and stops with an error when an
-older version is installed.
+Download the run as a zip file. It includes each session, the settings
+and seed, and an LLMR log of the calls made during the run. Keep the
+archive private. The log holds the messages and replies unless you turned
+them off. Unzip the files together and run \code{source("rebuild.R")} in that
+folder to rebuild the tables offline.
+The download lists the requested groups and arms and the run status.
+Analyze keeps a single log for all model actions on the loaded source,
+including failed calls. Its download includes the fitted tables.
+The demo has an empty log and no seed.
 
-The usage tile in the sidebar counts the model calls each action made and
-the tokens they reported, including the calls an action made before it
-failed. When some calls reported no usage, the token counts are shown as
-lower bounds. If usage cannot be recorded, a notification says so, and the
-action's results remain available.
+If you turned on a log with \code{\link[LLMR:llm_log_enable]{LLMR::llm_log_enable()}}, the studio records
+its calls there. With \code{reuse = TRUE} it reads the replies that the log
+holds and sends the other requests. With \code{reuse = "only"} it sends
+nothing.
 
-A run that fails partway keeps the turns it completed: the partial
-transcript can be analyzed and downloaded, and a notice names the phase in
-which the run stopped. A downloaded session keeps its completion status and
-the rows its participants were drawn from, but no model configuration or
-runner function, since a configuration can hold a literal API key.
+Save a session as a \code{.fg.jsonl} file. Analyze reads it with
+\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}} and offers a report and \code{\link[=fg_player]{fg_player()}}.
+Descriptive analysis runs offline. Themes and model summaries need Live
+mode. \code{\link[=run_focus_group_arms]{run_focus_group_arms()}} continues a saved discussion from a
+participant turn. In the control, the turn is regenerated; each treatment
+inserts a message there. Each arm continues through the remaining guide.
 
-A continuation from a session saved by FocusGroup 0.5.2 or earlier rebuilds
-the saved \code{FGAgent} agents with the current class and their saved persona,
-style, and records, so that their prompts are unchanged and their usage is
-recorded as described in \code{\link[=run_focus_group]{run_focus_group()}}; agents of other classes are
-used as saved.
+The studio accepts files up to 200 MB. Both upload fields accept a
+\code{.fg.jsonl} session or an RDS file holding a \code{FocusGroup} or
+\code{focus_group_result}. Analyze also accepts transcript tables saved as CSV
+or RDS. Open only RDS files you trust. The studio uses \code{\link[=readRDS]{readRDS()}} and
+rebuilds the session from the saved data with
+\code{\link[=focus_group_from_transcript]{focus_group_from_transcript()}}. The RDS download omits model
+configurations and runners.
 }
 \examples{
 if (interactive() &&
-    all(vapply(c("shiny", "bslib", "DT", "LLMR.shiny"),
+    all(vapply(c("shiny", "bslib", "DT", "zip", "LLMR.shiny"),
                requireNamespace, logical(1), quietly = TRUE))) {
   run_focus_studio()
 }

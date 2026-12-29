@@ -5,30 +5,25 @@
 \title{FGAgent Class}
 \value{
 An R6 generator. \code{FGAgent$new(id, agent_details, config, is_moderator = FALSE, .runner = NULL)} returns an \code{FGAgent};
-\code{\link[=create_agents]{create_agents()}} and its relatives construct whole rosters.
+\code{\link[=create_agents]{create_agents()}} and related functions construct complete rosters.
 }
 \description{
-FGAgent Class
-
-FGAgent Class
-}
-\details{
 Represents an agent (participant or moderator) in a focus group simulation.
 Each agent has a unique ID, a persona, an LLM configuration, and methods to
 generate utterances and express a desire to speak.
 }
 \section{Customizing Agents}{
 
-\code{FGAgent} is designed to be flexible:
 \itemize{
-\item \strong{Per-Agent LLM Configuration}: Each agent is initialized with its own
-\code{llm_config} (stored in the \code{config} field). This allows different
-agents to use different LLMs, temperatures, or even providers.
-\item \strong{Persona Definition}: The \code{agent_details} (containing \code{demographics},
-\code{survey_responses}, \code{direct_persona_description}, and/or \code{communication_style})
-are used to construct the \code{persona_description} and \code{communication_style_instruction}.
-\item \strong{Subclassing}: For advanced customization, inherit from \code{FGAgent} to override
-methods or add new fields.
+\item \strong{Per-Agent LLM Configuration}: Each agent is initialized with its
+own \code{llm_config} in the \code{config} field. Agents can use different LLMs,
+temperatures, or providers.
+\item \strong{Persona Definition}: The \code{agent_details} contain \code{demographics},
+\code{survey_responses}, \code{direct_persona_description}, and/or
+\code{communication_style}. The agent uses these fields to write its
+persona and communication instructions.
+\item \strong{Subclassing}: Inherit from \code{FGAgent} to override methods or add
+fields.
 }
 }
 
@@ -42,79 +37,91 @@ a <- FGAgent$new(
 a$persona_description
 }
 \section{Public fields}{
-\if{html}{\out{<div class="r6-fields">}}
-\describe{
-\item{\code{id}}{Character. Unique identifier for the agent.}
+  \if{html}{\out{<div class="r6-fields">}}
+  \describe{
+    \item{\code{id}}{Character. Unique identifier for the agent.}
 
-\item{\code{persona_description}}{Character. Textual description of the agent's persona,
+    \item{\code{persona_description}}{Character. Description of the agent's persona,
 derived from demographics, survey responses, or direct input.}
 
-\item{\code{communication_style_instruction}}{Character. A specific instruction about the agent's
-communication style, to be included in prompts.}
+    \item{\code{communication_style_instruction}}{Character. An instruction about the
+agent's communication style, to be included in prompts.}
 
-\item{\code{config}}{An \code{llm_config} object (from the \code{LLMR} package) specifying the
+    \item{\code{config}}{An \code{llm_config} object (from the \code{LLMR} package) specifying the
 LLM provider, model, API key, and other parameters for this agent.}
 
-\item{\code{.runner}}{\code{NULL} or a function used instead of live model calls. It
+    \item{\code{.runner}}{\code{NULL} or a function used instead of live model calls. It
 receives a data frame with \code{config} and \code{messages} list-columns and returns
 those rows with at least \code{response_text}.}
 
-\item{\code{is_moderator}}{Logical. \code{TRUE} if the agent is the moderator, \code{FALSE} otherwise.}
+    \item{\code{is_moderator}}{Logical. \code{TRUE} if the agent is the moderator, \code{FALSE}
+otherwise.}
 
-\item{\code{history}}{List. A log of utterances made by this agent during the simulation.}
+    \item{\code{history}}{List. The agent's utterances during the simulation.}
 
-\item{\code{tokens_sent_agent}}{Numeric. Tokens sent by this agent's calls, as
+    \item{\code{tokens_sent_agent}}{Numeric. Tokens sent by this agent's calls, as
 reported; calls that reported no count add nothing.}
 
-\item{\code{tokens_received_agent}}{Numeric. Tokens received by this agent's calls,
+    \item{\code{tokens_received_agent}}{Numeric. Tokens received by this agent's calls,
 as reported.}
 
-\item{\code{tokens_total_agent}}{Numeric. Total tokens of this agent's calls: each
-call's reported total, or its sent and received counts when it reported
-no total.}
+    \item{\code{tokens_total_agent}}{Numeric. Total tokens across this agent's calls,
+using each call's reported total or, if absent, its sent and received
+counts.}
 
-\item{\code{usage_unknown_agent}}{Numeric. Number of this agent's calls whose usage
-was incomplete, so that the three token fields are lower bounds when it is
-positive; \code{NA} when that number cannot be determined.}
+    \item{\code{usage_unknown_agent}}{Numeric. Number of this agent's calls with
+incomplete usage. When positive, the three token fields are lower bounds.
+\code{NA} when the number cannot be determined.}
 
-\item{\code{role}}{Character. "moderator" or "participant" for convenience in reports.}
+    \item{\code{role}}{Character. "moderator" or "participant" for convenience in reports.}
 
-\item{\code{demographics}}{Named list. Raw demographics used to build persona.}
+    \item{\code{demographics}}{Named list of demographic fields for the persona.}
 
-\item{\code{survey_responses}}{Named list. Raw survey responses used to build persona.}
+    \item{\code{survey_responses}}{Named list of survey answers for the persona.}
 
-\item{\code{handle}}{Character or \code{NULL}. The label under which this agent
+    \item{\code{handle}}{Character or \code{NULL}. The label under which this agent
 appears in the discussion and by which it recognizes its own turns,
 set by \link{FocusGroup} from its \code{handles}; \code{NULL} outside a session,
 when \code{id} is used.}
+  }
+  \if{html}{\out{</div>}}
 }
-\if{html}{\out{</div>}}
+\section{Active bindings}{
+  \if{html}{\out{<div class="r6-active-bindings">}}
+  \describe{
+    \item{\code{persona_source}}{How to render this agent for another session.
+A supplied description stays as written.}
+
+    \item{\code{prompt_templates}}{The session's wording. Only text the agent
+generated from its fields changes with the templates.}
+  }
+  \if{html}{\out{</div>}}
 }
 \section{Methods}{
 \subsection{Public methods}{
-\itemize{
-\item \href{#method-FGAgent-new}{\code{FGAgent$new()}}
-\item \href{#method-FGAgent-generate_utterance}{\code{FGAgent$generate_utterance()}}
-\item \href{#method-FGAgent-get_need_to_talk}{\code{FGAgent$get_need_to_talk()}}
-\item \href{#method-FGAgent-answer_probe}{\code{FGAgent$answer_probe()}}
-\item \href{#method-FGAgent-clone}{\code{FGAgent$clone()}}
-}
+  \itemize{
+    \item \href{#method-FGAgent-initialize}{\code{FGAgent$new()}}
+    \item \href{#method-FGAgent-generate_utterance}{\code{FGAgent$generate_utterance()}}
+    \item \href{#method-FGAgent-get_need_to_talk}{\code{FGAgent$get_need_to_talk()}}
+    \item \href{#method-FGAgent-answer_probe}{\code{FGAgent$answer_probe()}}
+    \item \href{#method-FGAgent-clone}{\code{FGAgent$clone()}}
+  }
 }
 \if{html}{\out{<hr>}}
-\if{html}{\out{<a id="method-FGAgent-new"></a>}}
-\if{latex}{\out{\hypertarget{method-FGAgent-new}{}}}
-\subsection{Method \code{new()}}{
-Initialize a new FGAgent.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FGAgent$new(id, agent_details, config, is_moderator = FALSE, .runner = NULL)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{id}}{Character. A unique identifier for the agent.}
-
-\item{\code{agent_details}}{List. Contains information to build the agent's persona.
+\if{html}{\out{<a id="method-FGAgent-initialize"></a>}}
+\if{latex}{\out{\hypertarget{method-FGAgent-initialize}{}}}
+\subsection{\code{FGAgent$new()}}{
+  Create a participant or moderator.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FGAgent$new(id, agent_details, config, is_moderator = FALSE, .runner = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{id}}{Character. A unique identifier for the agent.}
+      \item{\code{agent_details}}{List. Contains information to build the agent's persona.
 Can include:
 \itemize{
 \item \code{demographics}: A named list of demographic attributes (e.g., \code{list(age = 30, occupation = "teacher")}).
@@ -123,82 +130,74 @@ Can include:
 \item \code{communication_style}: A character string describing the agent's communication style (e.g., "analytical and direct", "empathetic and story-driven").
 }
 If \code{is_moderator} is \code{TRUE} and no specific details are provided, a default moderator persona is used.}
-
-\item{\code{config}}{An \code{llm_config} object from \code{LLMR::llm_config()}. It may be
+      \item{\code{config}}{An \code{llm_config} object from \code{LLMR::llm_config()}. It may be
 \code{NULL} only for an analysis-only agent that will not generate output.}
-
-\item{\code{is_moderator}}{Logical. \code{TRUE} if this agent is the moderator, \code{FALSE} otherwise.}
-
-\item{\code{.runner}}{\code{NULL} uses live LLMR calls; a function is used instead of
+      \item{\code{is_moderator}}{Logical. \code{TRUE} if this agent is the moderator, \code{FALSE} otherwise.}
+      \item{\code{.runner}}{\code{NULL} uses live LLMR calls; a function is used instead of
 live model calls.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
-\if{html}{\out{</div>}}
-}
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FGAgent-generate_utterance"></a>}}
 \if{latex}{\out{\hypertarget{method-FGAgent-generate_utterance}{}}}
-\subsection{Method \code{generate_utterance()}}{
-Generate an utterance for the agent.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FGAgent$generate_utterance(
+\subsection{\code{FGAgent$generate_utterance()}}{
+  Generate an utterance for the agent.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FGAgent$generate_utterance(
   topic,
   conversation_history_string,
   utterance_prompt_template,
-  max_tokens_utterance = 150,
+  max_tokens_utterance = NULL,
   current_moderator_question = "N/A",
   conversation_summary_so_far = "N/A",
   current_phase = "discussion",
   conversation_log = NULL,
   standing_rules = NULL,
   self_state = TRUE,
-  call_params = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{topic}}{Character. The current discussion topic.}
-
-\item{\code{conversation_history_string}}{Character. Formatted string of recent conversation history.}
-
-\item{\code{utterance_prompt_template}}{Character. The prompt template to use.}
-
-\item{\code{max_tokens_utterance}}{Integer. Maximum tokens for the generated utterance.}
-
-\item{\code{current_moderator_question}}{Character. The current question posed by the moderator.}
-
-\item{\code{conversation_summary_so_far}}{Character. A summary of earlier parts of the conversation.}
-
-\item{\code{current_phase}}{Character. The current phase of the focus group (e.g., "icebreaker", "exploration").}
-
-\item{\code{conversation_log}}{List or NULL. The structured conversation log,
-with speakers under the labels this agent is to see. When
-supplied (and the template is not a legacy flat template), the message is
-built role-flipped: this agent's own prior turns, those under its
-\code{handle} (or, without one, its \code{id}), become \code{assistant}
-messages and others' become labeled \code{user} messages. \code{NULL} keeps the
-legacy flat single-user-message construction. In a session, the flat
-message of a participant opens with the sentence that tells it its
-handle ("In this discussion you are P3.").}
-
-\item{\code{standing_rules}}{Character or NULL. The system-message standing rules
+  call_params = NULL,
+  template_values = list()
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{topic}}{Character. The current discussion topic.}
+      \item{\code{conversation_history_string}}{Character. Formatted string of recent conversation history.}
+      \item{\code{utterance_prompt_template}}{Character. The prompt template to use.}
+      \item{\code{max_tokens_utterance}}{Optional token limit when the configuration
+has none. A capped empty or cut-off reply gets one retry with a
+larger limit. An uncapped incomplete reply stops the turn.}
+      \item{\code{current_moderator_question}}{Character. The current question posed by the moderator.}
+      \item{\code{conversation_summary_so_far}}{Character. A summary of earlier parts of the conversation.}
+      \item{\code{current_phase}}{Character. The current phase of the focus group (e.g., "icebreaker", "exploration").}
+      \item{\code{conversation_log}}{List of turns with speakers labeled by handle.
+The agent reads its own turns as \code{assistant} messages and the other
+speakers' turns as labeled \code{user} messages. It matches its turns by
+handle or, if it has no handle, by ID. The agent receives one user
+message when the log is \code{NULL} or when the template contains a
+conversation history or persona placeholder. In a session, that
+message starts by naming the participant's handle.}
+      \item{\code{standing_rules}}{Character or NULL. The system-message standing rules
 (persona-anchoring, safety, etc.) for the role-flipped path; \code{NULL} uses a
 built-in default appropriate to the agent's role.}
-
-\item{\code{self_state}}{Logical. If \code{TRUE} (default), a compact "points you have
+      \item{\code{self_state}}{Logical. If \code{TRUE} (default), a compact "points you have
 already made" digest of the agent's own prior turns is added to the system
-message (participants only) to discourage self-repetition.}
-
-\item{\code{call_params}}{Optional named list of model parameters written over
+message for participant turns in roleflip mode. See
+\code{self_state_header} in \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.}
+      \item{\code{call_params}}{Optional named list of model parameters written over
 the agent's configuration for this utterance and its retry, such as
 \code{list(reasoning_effort = "low")}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with \code{text} (the generated utterance) and \code{meta} (a list
+      \item{\code{template_values}}{Additional values for moderator templates.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with \code{text} (the generated utterance) and \code{meta} (a list
 of call metadata: \code{response_id}, \code{finish_reason}, \code{sent_tokens},
 \code{rec_tokens}, \code{total_tokens}, \code{usage_unknown}, \code{duration_s},
 \code{provider}, \code{model}, and \code{metadata}). The token counts cover the first call and,
@@ -212,67 +211,59 @@ A short opening self-introduction ("As a retired nurse, ") is
 removed too, and \code{metadata} then holds \code{preamble_removed = TRUE}; a
 longer opening clause, or one that is part of the statement, is kept.
 The agent's token fields are updated even when the retry fails.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FGAgent-get_need_to_talk"></a>}}
 \if{latex}{\out{\hypertarget{method-FGAgent-get_need_to_talk}{}}}
-\subsection{Method \code{get_need_to_talk()}}{
-Get the agent's "desire to talk" score.
+\subsection{\code{FGAgent$get_need_to_talk()}}{
+  Get the agent's "desire to talk" score.
 This method queries the LLM to rate how strongly the agent feels the need to
 contribute to the discussion at the current moment.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FGAgent$get_need_to_talk(
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FGAgent$get_need_to_talk(
   topic,
   conversation_history_string,
   desire_prompt_template,
-  max_tokens_desire = 20,
+  max_tokens_desire = NULL,
   current_moderator_question = "N/A",
   last_speaker_id = "N/A",
   last_utterance_text = "N/A",
   conversation_log = NULL,
   max_tokens_retry = NULL,
   call_params = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{topic}}{Character. The current discussion topic.}
-
-\item{\code{conversation_history_string}}{Character. Formatted string of recent conversation history.}
-
-\item{\code{desire_prompt_template}}{Character. The prompt template to use for this query.}
-
-\item{\code{max_tokens_desire}}{Integer. Maximum tokens for the LLM's response to the desire query.}
-
-\item{\code{current_moderator_question}}{Character. The current question posed by the moderator.}
-
-\item{\code{last_speaker_id}}{Character. The label of the agent who spoke last,
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{topic}}{Character. The current discussion topic.}
+      \item{\code{conversation_history_string}}{Character. Formatted string of recent conversation history.}
+      \item{\code{desire_prompt_template}}{Character. The prompt template to use for this query.}
+      \item{\code{max_tokens_desire}}{Optional limit for a desire score when the
+configuration has none.}
+      \item{\code{current_moderator_question}}{Character. The current question posed by the moderator.}
+      \item{\code{last_speaker_id}}{Character. The label of the agent who spoke last,
 as the agents see it.}
-
-\item{\code{last_utterance_text}}{Character. The text of the last utterance.}
-
-\item{\code{conversation_log}}{List or NULL. The structured conversation log,
-with speakers under the labels this agent is to see. When
-supplied (and the template is not a legacy flat template), desire scoring
-is role-flipped so the agent reads its own prior turns, those under its
-handle, as its own voice;
-\code{NULL} keeps the legacy flat construction.}
-
-\item{\code{max_tokens_retry}}{Integer or NULL. The budget of the one retry made
-when the first reply is empty or cut off; \code{NULL} uses 256. No retry is
-made when \code{max_tokens_desire} is already at least this large.}
-
-\item{\code{call_params}}{Optional named list of model parameters written over
+      \item{\code{last_utterance_text}}{Character. The text of the last utterance.}
+      \item{\code{conversation_log}}{List of turns with speakers labeled by handle.
+The agent reads its own turns as \code{assistant} messages. It receives one
+user message when the log is \code{NULL} or when the template contains a
+conversation history or persona placeholder.}
+      \item{\code{max_tokens_retry}}{Optional limit for a second attempt. A capped
+empty or cut-off reply gets one retry. The limit doubles if this
+value does not exceed the first limit.}
+      \item{\code{call_params}}{Optional named list of model parameters written over
 the agent's configuration for these calls, such as
 \code{list(reasoning_effort = "low")}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-Numeric. A score from 0 (no desire) to 10 (very strong desire),
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    Numeric. A score from 0 (no desire) to 10 (very strong desire),
 read from the reply's final answer only: reasoning the provider
 returns separately, or that the model writes inside \verb{<think>} tags or
 the gpt-oss channel markup, is never read. A reply that cannot be read
@@ -280,18 +271,20 @@ as a score is an error; the usage of the calls made, including a
 retry, is recorded on the agent first. The configuration's
 temperature, when it sets one, is used; none is added when it does
 not.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FGAgent-answer_probe"></a>}}
 \if{latex}{\out{\hypertarget{method-FGAgent-answer_probe}{}}}
-\subsection{Method \code{answer_probe()}}{
-Answer a private question put by the researcher. The
-agent reads its persona, the standing rules, and the discussion so
-far, as for a turn, and the question as the closing instruction. The
-answer is returned, not logged, and is not added to \code{history}.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FGAgent$answer_probe(
+\subsection{\code{FGAgent$answer_probe()}}{
+  Answer a private question put by the researcher. The
+agent reads its persona, standing rules, and discussion history. The
+question comes last. The method returns the answer without adding it
+to the discussion or the agent's \code{history}.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FGAgent$answer_probe(
   question,
   conversation_log,
   topic = NULL,
@@ -300,69 +293,67 @@ answer is returned, not logged, and is not added to \code{history}.
   conversation_summary = NULL,
   call_params = NULL,
   scale = NULL,
-  reask_template = NULL
-)}\if{html}{\out{</div>}}
-}
-
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{question}}{Character. The question.}
-
-\item{\code{conversation_log}}{List. The discussion so far, with speakers under
+  reask_template = NULL,
+  language = "en"
+)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{question}}{Character. The question.}
+      \item{\code{conversation_log}}{List. The discussion so far, with speakers under
 the labels this agent is to see.}
-
-\item{\code{topic}}{Character or NULL. The session topic, available to the
+      \item{\code{topic}}{Character or NULL. The session topic, available to the
 template as \code{{{topic}}}.}
-
-\item{\code{template}}{Character. The instruction template; \code{{{probe_question}}}
+      \item{\code{template}}{Character. The instruction template; \code{{{probe_question}}}
 is replaced by the question.}
-
-\item{\code{max_tokens}}{Integer or NULL. The budget; \code{NULL} uses the
-configuration's limit, or 300 when it sets none.}
-
-\item{\code{conversation_summary}}{Character or NULL. A summary of earlier
+      \item{\code{max_tokens}}{Integer or NULL. The budget; \code{NULL} uses the
+configuration's limit if it has one.}
+      \item{\code{conversation_summary}}{Character or NULL. A summary of earlier
 discussion to add to the system message.}
-
-\item{\code{call_params}}{Optional named list of model parameters written over
+      \item{\code{call_params}}{Optional named list of model parameters written over
 the configuration for this call.}
-
-\item{\code{scale}}{Optional two whole numbers, \code{c(lo, hi)}. When given, the
+      \item{\code{scale}}{Optional two whole numbers, \code{c(lo, hi)}. When given, the
 answer is read as one number on that scale, and an answer from which
 none can be read is followed by one re-ask (see \code{\link[=fg_probe]{fg_probe()}}).}
-
-\item{\code{reask_template}}{Character or NULL. The re-ask, with placeholders
+      \item{\code{reask_template}}{Character or NULL. The re-ask, with placeholders
 \code{{{lo}}}, \code{{{hi}}}, and \code{{{probe_question}}}; \code{NULL} uses
 \code{participant_probe_reask} of \code{\link[=get_default_prompt_templates]{get_default_prompt_templates()}}.}
-}
-\if{html}{\out{</div>}}
-}
-\subsection{Returns}{
-A list with \code{answer} (the final answer, trimmed, or \code{NA} when
-the reply is empty after one retry with a larger budget), \code{raw_text}
+      \item{\code{language}}{Language of the answer, as for \code{\link[=fg_probe]{fg_probe()}}.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    A list with \code{answer} (the final answer, trimmed, or \code{NA} when
+the reply is empty or cut off after any permitted retry), \code{raw_text}
 (the reply as returned), \code{finish_reason}, \code{call_id} (the call's
-row in the session's call record, or \code{NA} outside a session),
-\code{value} (the number read from the answer on \code{scale}, or \code{NA}), and
+position in the session's call record, or \code{NA} outside a session),
+\code{value} (the number read from the answer on \code{scale}, or \code{NA}),
+\code{checks} (a note for an inapplicable language check), and
 \code{attempts} (the number of calls made). After a re-ask that returned
 text, \code{answer}, \code{raw_text}, \code{finish_reason}, and \code{call_id} describe
 the re-ask.
+  }
 }
-}
+
 \if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-FGAgent-clone"></a>}}
 \if{latex}{\out{\hypertarget{method-FGAgent-clone}{}}}
-\subsection{Method \code{clone()}}{
-The objects of this class are cloneable with this method.
-\subsection{Usage}{
-\if{html}{\out{<div class="r">}}\preformatted{FGAgent$clone(deep = FALSE)}\if{html}{\out{</div>}}
+\subsection{\code{FGAgent$clone()}}{
+  The objects of this class are cloneable with this method.
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{FGAgent$clone(deep = FALSE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{deep}}{Whether to make a deep clone.}
+    }
+    \if{html}{\out{</div>}}
+  }
 }
 
-\subsection{Arguments}{
-\if{html}{\out{<div class="arguments">}}
-\describe{
-\item{\code{deep}}{Whether to make a deep clone.}
-}
-\if{html}{\out{</div>}}
-}
-}
 }
